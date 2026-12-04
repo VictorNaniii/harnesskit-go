@@ -4,7 +4,7 @@ A modular, zero-dependency Go 1.26 toolkit ecosystem for building specialized AI
 
 HarnessKit provides composable, independently usable Go packages for LLM streaming, typed schemas, crash-safe session trees, cache-preserving prompt compilation, hazard-aware tool scheduling, bounded agent loops, offline cache simulation, and direct HTTP/SSE providers with zero external dependencies in the core `go.mod`.
 
-> **Repository status:** `v0.2.0` candidate. All 12 zero-dependency root packages ([`model`](model), [`tool`](tool), [`budget`](budget), [`session`](session), [`prompt`](prompt), [`toolexec`](toolexec), [`harness`](harness), [`harnesstest`](harnesstest), [`cascade`](cascade), [`provider/anthropic`](provider/anthropic), [`provider/openai`](provider/openai), [`provider/gemini`](provider/gemini)) and 3 runnable [`examples`](examples) keep zero external dependencies in root `go.mod`, while optional heavy-dependency bridges live in independent sub-modules ([`contrib/otel`](contrib/otel), [`mcp`](mcp)).
+> **Repository status:** Released [`v0.2.0`](CHANGELOG.md). All 12 zero-dependency root packages ([`model`](model), [`tool`](tool), [`budget`](budget), [`session`](session), [`prompt`](prompt), [`toolexec`](toolexec), [`harness`](harness), [`harnesstest`](harnesstest), [`cascade`](cascade), [`provider/anthropic`](provider/anthropic), [`provider/openai`](provider/openai), [`provider/gemini`](provider/gemini)) and 3 runnable [`examples`](examples) keep zero external dependencies in root `go.mod`, while optional heavy-dependency bridges live in independent sub-modules ([`contrib/otel`](contrib/otel), [`mcp`](mcp)).
 
 ---
 
@@ -192,7 +192,7 @@ HarnessKit builds on verified open-source harness patterns and context-engineeri
 - **Harnesses & SDKs:** `earendil-works/pi` (acyclic layering, transcript-to-wire projection, branchable JSONL tree, replay semantics), `amosblomqvist/learnharness` (stateless per-turn reconstruction, narration guards, phase transitions, reasoning-aware compaction accounting), `sausheong/harness` (sorted tool definitions, disk spill artifacts, compaction circuit breakers), `charmbracelet/crush` & `fantasy` (`iter.Seq` streaming, loop detection), `cloudwego/eino`, and `google/adk-go`.
 - **Research:** JetBrains Research & TUM (*The Complexity Trap*, observation masking), Manus AI (KV-cache prefix stability), Anthropic (*Effective Context Engineering*, *Advanced Tool Use*, multi-agent scaling), LLMCompiler / ReWOO, and FrugalGPT / RouteLLM.
 
-**Non-goals for v0.1:** custom `$ref` planner syntax, built-in TUI/browser automation, or bundling cloud SDKs/vector databases into the root module.
+**Non-goals for core:** custom `$ref` planner syntax, built-in TUI/browser automation, or bundling cloud SDKs/vector databases into the root module.
 
 ---
 
@@ -203,4 +203,4 @@ HarnessKit builds on verified open-source harness patterns and context-engineeri
 3. **Phase 2 (`session`, `prompt`):** Merged to `develop` via PR #2.
 4. **Phase 3 (`toolexec`, `harness`, `harnesstest`):** Merged to `develop` via PR #3.
 5. **Phase 4 (`v0.1.0`):** Zero-dep HTTP providers (`provider/anthropic`, `provider/openai`), `examples/`, and `prototypes/` retirement merged via PR #4 and released via PR #5 (`v0.1.0`).
-6. **Phase 5 (`v0.2.0`):** Built-in `artifact_slice`/`artifact_grep` tools, `cascade/` locality-aware routing (PR #6), zero-dep `provider/gemini` + Gemini pricing (PR #7), and independent optional sub-modules `contrib/otel` and `mcp` (PR #8).
+6. **Phase 5 (`v0.2.0`):** Built-in `artifact_slice`/`artifact_grep` tools and `cascade/` locality-aware routing (PR #6), zero-dep `provider/gemini` + Gemini pricing (PR #7), independent optional sub-modules `contrib/otel` and `mcp` (PR #8), and `v0.2.0` release via `release/v0.2.0`.
