@@ -4,7 +4,7 @@ A modular, zero-dependency Go 1.26 toolkit ecosystem for building specialized AI
 
 HarnessKit provides composable, independently usable Go packages for LLM streaming, typed schemas, crash-safe session trees, cache-preserving prompt compilation, hazard-aware tool scheduling, bounded agent loops, offline cache simulation, and direct HTTP/SSE providers with zero external dependencies in the core `go.mod`.
 
-> **Repository status:** Phase 4 complete (`v0.1.0` candidate). All 10 library packages ([`model`](model), [`tool`](tool), [`budget`](budget), [`session`](session), [`prompt`](prompt), [`toolexec`](toolexec), [`harness`](harness), [`harnesstest`](harnesstest), [`provider/anthropic`](provider/anthropic), [`provider/openai`](provider/openai)) and all 3 runnable [`examples`](examples) are implemented with zero external dependencies; `prototypes/` has been retired.
+> **Repository status:** Released [`v0.1.0`](CHANGELOG.md). All 10 library packages ([`model`](model), [`tool`](tool), [`budget`](budget), [`session`](session), [`prompt`](prompt), [`toolexec`](toolexec), [`harness`](harness), [`harnesstest`](harnesstest), [`provider/anthropic`](provider/anthropic), [`provider/openai`](provider/openai)) and all 3 runnable [`examples`](examples) are implemented with zero external dependencies; `prototypes/` has been retired.
 
 ---
 
@@ -187,5 +187,5 @@ HarnessKit builds on verified open-source harness patterns and context-engineeri
 2. **Phase 1 (`model`, `tool`, `budget`):** Merged to `develop` via PR #1.
 3. **Phase 2 (`session`, `prompt`):** Merged to `develop` via PR #2.
 4. **Phase 3 (`toolexec`, `harness`, `harnesstest`):** Merged to `develop` via PR #3.
-5. **Phase 4 (`provider/anthropic`, `provider/openai`, `examples/`, `prototypes/` retired):** Target PR #4 into `develop`, followed by `v0.1.0` release merge into `main`.
+5. **Phase 4 (`provider/anthropic`, `provider/openai`, `examples/`, `prototypes/` retired):** Merged to `develop` via PR #4 and promoted to `main` via `release/v0.1.0`.
 6. **v0.2.0:** Separate optional extension sub-modules (`mcp`, `contrib/otel`, `provider/bedrock`, `provider/vertex`, `provider/gemini`) and KV-cache locality-aware cascade routing.
