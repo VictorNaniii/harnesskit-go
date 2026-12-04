@@ -102,3 +102,24 @@ func TestLedgerConcurrentChildrenRollup(t *testing.T) {
 		t.Fatalf("expected 8 child snapshots, got %d", len(snap.Children))
 	}
 }
+
+func TestGeminiPriceSchedules(t *testing.T) {
+	u := model.Usage{
+		InputTokens:     1_000_000,
+		CacheReadTokens: 1_000_000,
+		OutputTokens:    100_000,
+		ReasoningTokens: 50_000,
+	}
+
+	pro := EstimateCost(u, GeminiPro)
+	// $1.25 + $0.3125 + $1.00 + $0.50 = $3.0625
+	if !approxEq(pro.CacheReadUSD, 0.3125) || !approxEq(pro.ReasoningUSD, 0.50) || !approxEq(pro.TotalUSD, 3.0625) {
+		t.Fatalf("unexpected GeminiPro breakdown: %+v", pro)
+	}
+
+	flash := EstimateCost(u, GeminiFlash)
+	// $0.30 + $0.075 + $0.25 + $0.125 = $0.75
+	if !approxEq(flash.CacheReadUSD, 0.075) || !approxEq(flash.ReasoningUSD, 0.125) || !approxEq(flash.TotalUSD, 0.75) {
+		t.Fatalf("unexpected GeminiFlash breakdown: %+v", flash)
+	}
+}

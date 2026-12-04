@@ -48,6 +48,26 @@ var (
 		CacheReadMult:    0.50,
 	}
 
+	// GeminiPro models reference Gemini Pro context-caching pricing.
+	GeminiPro = PriceSchedule{
+		Name:             "gemini-pro",
+		InputPerMTok:     1.25,
+		OutputPerMTok:    10.00,
+		CacheWrite5mMult: 1.00,
+		CacheWrite1hMult: 1.00,
+		CacheReadMult:    0.25,
+	}
+
+	// GeminiFlash models reference Gemini Flash context-caching pricing.
+	GeminiFlash = PriceSchedule{
+		Name:             "gemini-flash",
+		InputPerMTok:     0.30,
+		OutputPerMTok:    2.50,
+		CacheWrite5mMult: 1.00,
+		CacheWrite1hMult: 1.00,
+		CacheReadMult:    0.25,
+	}
+
 	// FreeLocal models zero-API-cost local inference endpoints.
 	FreeLocal = PriceSchedule{
 		Name: "local-free",
