@@ -472,21 +472,21 @@ func (c *Client) buildPayload(req *model.Request) ([]byte, error) {
 		}
 	}
 
-	var msgs []map[string]any
+	msgs := make([]map[string]any, 0, len(req.Messages))
 	for i, m := range req.Messages {
 		if m.Role == model.RoleSystem {
-			for idx, p := range m.Parts {
+			spStart := len(systemBlocks)
+			for _, p := range m.Parts {
 				if p.Kind != model.PartText || p.Text == "" {
 					continue
 				}
-				blk := map[string]any{
+				systemBlocks = append(systemBlocks, map[string]any{
 					"type": "text",
 					"text": p.Text,
-				}
-				if bpSet[i] && idx == len(m.Parts)-1 {
-					blk["cache_control"] = cc
-				}
-				systemBlocks = append(systemBlocks, blk)
+				})
+			}
+			if bpSet[i] && len(systemBlocks) > spStart {
+				systemBlocks[len(systemBlocks)-1]["cache_control"] = cc
 			}
 			continue
 		}

@@ -335,3 +335,53 @@ func TestLiveOpenAISmoke(t *testing.T) {
 		t.Fatalf("unexpected live reply: %+v", resp.Message.Parts)
 	}
 }
+
+func TestEmptyInputAndStreamErrorRetryability(t *testing.T) {
+	cResp := New("sk-oa")
+	respPayload, err := cResp.buildResponsesPayload(&model.Request{Model: "gpt-5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(respPayload), `"input":[]`) {
+		t.Fatalf("expected non-null empty input array, got %s", respPayload)
+	}
+
+	cChat := New("sk-oa", func(c *Config) { c.WireAPI = APIChatCompletions })
+	chatPayload, err := cChat.buildChatPayload(&model.Request{Model: "gpt-4.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(chatPayload), `"messages":[]`) {
+		t.Fatalf("expected non-null empty messages array, got %s", chatPayload)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if r.Header.Get("X-Case") == "rate" {
+			_, _ = io.WriteString(w, "event: error\ndata: {\"type\":\"error\",\"error\":{\"code\":\"rate_limit_exceeded\",\"message\":\"quota hit\"}}\n\n")
+			return
+		}
+		_, _ = io.WriteString(w, "event: error\ndata: {\"type\":\"error\",\"error\":{\"code\":\"invalid_request_error\",\"message\":\"bad param\"}}\n\n")
+	}))
+	defer srv.Close()
+
+	client := New("sk-oa", func(c *Config) {
+		c.BaseURL = srv.URL
+		c.MaxRetries = -1
+	})
+
+	_, err = model.Collect(context.Background(), client, &model.Request{Model: "gpt-5"})
+	apiErr, ok := errors.AsType[*model.APIError](err)
+	if !ok || apiErr.StatusCode != 400 || model.IsRetryable(err) {
+		t.Fatalf("expected non-retryable 400 stream error, got %v", err)
+	}
+
+	_, err = model.Collect(context.Background(), client, &model.Request{
+		Model:        "gpt-5",
+		ExtraHeaders: map[string]string{"X-Case": "rate"},
+	})
+	apiErr, ok = errors.AsType[*model.APIError](err)
+	if !ok || apiErr.StatusCode != 429 || !model.IsRetryable(err) {
+		t.Fatalf("expected retryable 429 stream error, got %v", err)
+	}
+}

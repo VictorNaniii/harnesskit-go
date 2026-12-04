@@ -350,3 +350,32 @@ func TestLiveAnthropicSmoke(t *testing.T) {
 		t.Fatalf("unexpected live reply: %+v", resp.Message.Parts)
 	}
 }
+
+func TestEmptyMessagesAndRoleSystemBreakpoint(t *testing.T) {
+	client := New("sk-test")
+	payload, err := client.buildPayload(&model.Request{
+		Model: "claude-sonnet-4-5",
+		Messages: []model.Message{{
+			Role: model.RoleSystem,
+			Parts: []model.Part{
+				{Kind: model.PartText, Text: "sys"},
+				{Kind: model.PartText, Text: ""},
+			},
+		}},
+		Breakpoints: []int{0},
+	})
+	if err != nil {
+		t.Fatalf("buildPayload failed: %v", err)
+	}
+	if !strings.Contains(string(payload), `"messages":[]`) {
+		t.Fatalf("expected non-null empty messages array, got %s", payload)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(payload, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	sys := parsed["system"].([]any)
+	if len(sys) != 1 || sys[0].(map[string]any)["cache_control"] == nil {
+		t.Fatalf("expected cache_control on system block even with trailing empty part: %+v", sys)
+	}
+}

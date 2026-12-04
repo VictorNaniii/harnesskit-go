@@ -267,7 +267,7 @@ func (c *Client) buildResponsesPayload(req *model.Request) ([]byte, error) {
 		}
 	}
 
-	var items []any
+	items := make([]any, 0, len(req.Messages))
 	for _, m := range req.Messages {
 		if m.Role == model.RoleSystem {
 			for _, p := range m.Parts {
@@ -385,7 +385,7 @@ func (c *Client) buildChatPayload(req *model.Request) ([]byte, error) {
 		body["top_p"] = *req.TopP
 	}
 
-	var msgs []map[string]any
+	msgs := make([]map[string]any, 0, len(req.Messages))
 	for _, sp := range req.System {
 		if sp.Text != "" {
 			msgs = append(msgs, map[string]any{
@@ -679,23 +679,13 @@ func (c *Client) consumeResponsesSSE(
 
 		case "response.failed":
 			if frame.Response != nil && frame.Response.Error != nil {
-				return &model.APIError{
-					StatusCode: 500,
-					Code:       frame.Response.Error.Code,
-					Message:    frame.Response.Error.Message,
-					Temporary:  true,
-				}
+				return apiErrorFromStream(frame.Response.Error)
 			}
 			return &model.APIError{StatusCode: 500, Code: "response_failed", Message: "openai response failed", Temporary: true}
 
 		case "error":
 			if frame.Error != nil {
-				return &model.APIError{
-					StatusCode: 500,
-					Code:       frame.Error.Code,
-					Message:    frame.Error.Message,
-					Temporary:  frame.Error.Code == "server_error" || frame.Error.Code == "rate_limit_exceeded",
-				}
+				return apiErrorFromStream(frame.Error)
 			}
 			return &model.APIError{StatusCode: 500, Code: "stream_error", Message: frame.Message, Temporary: true}
 		}
@@ -794,12 +784,7 @@ func (c *Client) consumeChatSSE(
 			return fmt.Errorf("openai: decode chat SSE chunk: %w", err)
 		}
 		if chunk.Error != nil {
-			return &model.APIError{
-				StatusCode: 500,
-				Code:       chunk.Error.Code,
-				Message:    chunk.Error.Message,
-				Temporary:  true,
-			}
+			return apiErrorFromStream(chunk.Error)
 		}
 		if chunk.Usage != nil {
 			cached := 0
@@ -933,6 +918,22 @@ func mapStreamErr(ctx context.Context, body *idleReadCloser, err error) error {
 		return ctxErr
 	}
 	return err
+}
+
+func apiErrorFromStream(info *responsesErrorInfo) *model.APIError {
+	if info == nil {
+		return &model.APIError{StatusCode: 500, Code: "stream_error", Message: "openai stream error", Temporary: true}
+	}
+	switch info.Code {
+	case "rate_limit_exceeded":
+		return &model.APIError{StatusCode: 429, Code: info.Code, Message: info.Message, Temporary: true}
+	case "server_error":
+		return &model.APIError{StatusCode: 500, Code: info.Code, Message: info.Message, Temporary: true}
+	case "overloaded":
+		return &model.APIError{StatusCode: 503, Code: info.Code, Message: info.Message, Temporary: true}
+	default:
+		return &model.APIError{StatusCode: 400, Code: info.Code, Message: info.Message, Temporary: false}
+	}
 }
 
 func nonEmptySchema(raw json.RawMessage) json.RawMessage {
