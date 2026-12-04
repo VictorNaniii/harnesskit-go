@@ -2,23 +2,23 @@
 
 A modular, zero-dependency Go 1.26 toolkit ecosystem for building specialized AI agent harnesses.
 
-HarnessKit distills verified production patterns from real coding, research, and educational harnesses into composable, independently usable Go packages with deterministic offline verification and zero external dependencies in the core `go.mod`.
+HarnessKit provides composable, independently usable Go packages for LLM streaming, typed schemas, crash-safe session trees, cache-preserving prompt compilation, hazard-aware tool scheduling, bounded agent loops, offline cache simulation, and direct HTTP/SSE providers with zero external dependencies in the core `go.mod`.
 
-> **Repository status:** Pre-`v0.1.0` architecture & working Go 1.26 prototypes (`prototypes/`). All tests, race checks, `testing/synctest` bubbles, fuzzers, and offline benchmarks in `prototypes/` compile and run cleanly on `go1.26.5` with zero external dependencies.
+> **Repository status:** Released [`v0.1.0`](CHANGELOG.md). All 10 library packages ([`model`](model), [`tool`](tool), [`budget`](budget), [`session`](session), [`prompt`](prompt), [`toolexec`](toolexec), [`harness`](harness), [`harnesstest`](harnesstest), [`provider/anthropic`](provider/anthropic), [`provider/openai`](provider/openai)) and all 3 runnable [`examples`](examples) are implemented with zero external dependencies; `prototypes/` has been retired.
 
 ---
 
 ## Design Principles
 
 - **Zero-dependency core module:** `go list -m all` contains only `github.com/VictorNaniii/harnesskit-go`. Heavy provider SDKs, MCP bridges, and OpenTelemetry exporters belong in separate optional v0.2+ modules, never in the root `go.mod`.
-- **Independent package adoption:** Use the SSE reader, typed schema compiler, context compiler, or resource-key DAG scheduler individually without adopting a monolithic runner.
+- **Independent package adoption:** Use the SSE reader, typed schema compiler, context compiler, resource-key DAG scheduler, or direct HTTP providers individually without adopting a monolithic runner.
 - **Optimize cost per completed task, not raw tokens alone:** Protect prompt-cache prefixes first; combine ingest-time artifact offloading with watermark-batched recoverable masking rather than cache-busting sliding windows.
 - **Fail-closed safety by default:** Unclassified tools default to global barrier execution (`*`); truncated JSON on mutating tools is rejected rather than auto-closed; file tools use Go 1.24+ `os.OpenRoot`.
-- **Deterministic offline verification:** Concurrency, timeouts, hazard serialization, and KV-cache prefix invariants are verified under `go test -race` and Go 1.25+ `testing/synctest` without live API calls.
+- **Deterministic offline verification:** Concurrency, timeouts, hazard serialization, idle stream watchdogs, and KV-cache prefix invariants are verified under `go test -race`, `net/http/httptest`, and Go 1.25+ `testing/synctest` without live API keys.
 
 ---
 
-## Target v0.1 Architecture
+## Architecture & Packages
 
 ```text
                         +-----------------------------+
@@ -57,49 +57,66 @@ HarnessKit distills verified production patterns from real coding, research, and
                +-------------------+                     +-------------------+
 ```
 
-### Current Prototype Modules (`prototypes/`)
-
-| Package | Focus | Implemented Mechanisms |
+| Package | Role | Key Features |
 |---|---|---|
-| [`prototypes/sse`](prototypes/sse) | Streaming framing | Pooled 8 KiB `bufio.Reader`, `ReadSlice('\n')`, `MaxEventBytes` DoS cap, safe owned `Next()` and zero-copy `Scan()` |
-| [`prototypes/typedtool`](prototypes/typedtool) | Typed tools & schemas | `New[In, Out]` with `reflect.TypeFor` + `Type.Fields()`, neutral `*Schema` AST + Anthropic / OpenAI Strict / Gemini lowering, `HealArgs` refusing truncated mutating JSON |
-| [`prototypes/prompt`](prototypes/prompt) | Context & cache stability | 4-tier SHA-256 `PrefixHashes`, atomic `TurnGroup` validation, foreign `ThinkingPart` stripping, ingest `ArtifactStore` offloading + `Slice`/`Grep`, watermark masking, `CacheOracle` |
-| [`prototypes/toolexec`](prototypes/toolexec) | Scheduling & safety | `CanonicalFileKey` symlink resolution, hierarchical prefix RAW/WAR/WAW DAG via `sync.WaitGroup.Go`, opt-in freshness-validated `EpochCache`, `LoopDetector`, cascade crossover math |
-| [`prototypes/apps`](prototypes/apps) | End-to-end validation | Offline tutor (phase transitions, side-chat fork, `NarrationGuard`), 4-worker parallel research (shared KV prefix + blackboard), and coding harness (`os.OpenRoot`, FSM turn elision) |
+| [`model`](model) | Wire & SSE contract | Lazy `iter.Seq2` `Provider` interface, `ThinkingPart`, split `Usage`, `Collect`, pooled `SSEReader` |
+| [`tool`](tool) | Typed tool & schemas | `New[In, Out]`, `NewRaw`, reflect-once neutral `*Schema` AST, dialect lowering, `CanonicalJSON`, `CanonicalFileKey`, `HealArgs` |
+| [`budget`](budget) | Cost & limit ledger | Concurrent parent/child `Ledger`, cache-tier `PriceSchedule`, soft/hard `Envelope` caps |
+| [`session`](session) | Persistent transcript | Append-only JSONL branchable `Tree`, durable steers, `MaskManifest`, `StateKey[T]`, `MemArtifactStore` & `os.OpenRoot` `DiskArtifactStore` |
+| [`prompt`](prompt) | Context pipeline | 4-stage cache-preserving `Compiler`, EWMA `TokenEstimator`, byte-scanning offload, watermark masking |
+| [`toolexec`](toolexec) | Hazard scheduler | Hierarchical prefix RAW/WAR/WAW DAG via `sync.WaitGroup.Go`, freshness-validated `EpochCache`, `LoopDetector` |
+| [`harness`](harness) | Agent loop | Streaming `Runner`, `Hooks`, bounded `WorkerPool`, `SlogObserver`, `runtime/trace.FlightRecorder` helper |
+| [`harnesstest`](harnesstest) | Offline verification | `ScriptedProvider` with mid-stream fault injection, `FuncProvider`, `CacheOracle` (`Record` / `RecordRequest`), `AssertPrefixStable` |
+| [`provider/anthropic`](provider/anthropic) | Anthropic HTTP/SSE | Zero-dep `/v1/messages` client, 5m/1h `cache_control`, extended thinking signatures, retries & idle watchdog |
+| [`provider/openai`](provider/openai) | OpenAI HTTP/SSE | Zero-dep `/v1/responses` & `/v1/chat/completions` client, reasoning & tool deltas, non-double-counted cached tokens |
+| [`examples`](examples) | Reference harnesses | Runnable offline apps: [`examples/tutor`](examples/tutor), [`examples/research`](examples/research), [`examples/coding`](examples/coding) |
 
 ---
 
-## Quick Example (Working `prototypes/typedtool` + `prototypes/toolexec`)
+## Quick Example (`provider/anthropic` + `harness`)
 
 ```go
 type readArgs struct {
 	Path string `json:"path" schema:"desc=Relative file path"`
 }
 
-readFile, err := typedtool.New("read_file", "Read a file",
+readFile, err := tool.New("read_file", "Read a file",
 	func(ctx context.Context, in readArgs) (string, error) {
 		b, err := rootFS.ReadFile(in.Path)
 		return string(b), err
 	},
-	typedtool.WithEffects(typedtool.EffectSpec{
-		Kind: typedtool.EffectRead,
+	tool.WithEffects(tool.EffectSpec{
+		Kind: tool.EffectRead,
 		Reads: func(raw json.RawMessage) []string {
 			var a readArgs
 			_ = json.Unmarshal(raw, &a)
-			return []string{toolexec.CanonicalFileKey(workspace, a.Path)}
+			return []string{tool.CanonicalFileKey(workspace, a.Path)}
 		},
 	}),
-	typedtool.WithReplay(typedtool.ReplaySafe),
+	tool.WithReplay(tool.ReplaySafe),
 )
 
-reg := typedtool.NewRegistry()
+reg := tool.NewRegistry()
 reg.Register(readFile)
-manifest := reg.Compile() // immutable, sorted, SHA-256 hashed; DialectOpenAIStrict/Anthropic/Gemini ready
+
+runner := harness.New(
+	anthropic.New(os.Getenv("ANTHROPIC_API_KEY")),
+	harness.Config{
+		Model:       "claude-sonnet-4-5",
+		Dialect:     tool.DialectAnthropic,
+		Manifest:    reg.Compile(),
+		System:      []model.SystemPart{{Text: "Be concise.", CacheBreakpoint: true}},
+		Ledger:      budget.NewLedger(budget.Envelope{SoftLimitUSD: 1.00, HardLimitUSD: 5.00}),
+		Pricing:     budget.AnthropicSonnet,
+		Temperature: new(0.2),
+	},
+)
+res, err := runner.Run(ctx, harness.RunInput{Prompt: "Inspect go.mod"})
 ```
 
 ---
 
-## Running Tests, Fuzzers & Benchmarks
+## Running Tests, Examples, Fuzzers & Benchmarks
 
 Requires **Go 1.26+**.
 
@@ -107,63 +124,68 @@ Requires **Go 1.26+**.
 # Confirm zero external dependencies (outputs 1 line)
 go list -m all
 
-# Static checks and full race-detector test suite (includes testing/synctest)
+# Static checks, build, and full race-detector test suite
 go vet ./...
+go build ./...
 go test -race -count=1 -v ./...
 
-# Run benchmarks
-go test -run=^$ -bench=. -benchmem -count=3 ./prototypes/...
+# Run reference harness applications offline
+go run ./examples/tutor
+go run ./examples/research
+go run ./examples/coding
+
+# Run graduated package benchmarks
+go test -run=^$ -bench=. -benchmem -count=1 ./model ./tool ./prompt ./toolexec
 
 # Run native Go fuzzers
-go test -run=^$ -fuzz=FuzzSSEReader -fuzztime=3s ./prototypes/sse
-go test -run=^$ -fuzz=FuzzArgHealer -fuzztime=3s ./prototypes/typedtool
-go test -run=^$ -fuzz=FuzzSchemaCompiler -fuzztime=3s ./prototypes/typedtool
+go test -run=^$ -fuzz=FuzzSSEReader -fuzztime=3s ./model
+go test -run=^$ -fuzz=FuzzArgHealer -fuzztime=3s ./tool
+go test -run=^$ -fuzz=FuzzCanonicalJSON -fuzztime=3s ./tool
+
+# Optional live API smoke verification (skipped by default)
+HARNESSKIT_LIVE_TEST=1 ANTHROPIC_API_KEY=... go test -v -run TestLiveAnthropicSmoke ./provider/anthropic
+HARNESSKIT_LIVE_TEST=1 OPENAI_API_KEY=... go test -v -run TestLiveOpenAISmoke ./provider/openai
 ```
 
 ---
 
-## Measured Prototype Results (`go1.26.5 darwin/arm64`, Apple M4 Max)
+## Measured Results (`go1.26.5 darwin/arm64`, Apple M4 Max)
 
-All measurements below are reproducible deterministic offline results from this repository.
+### Package Microbenchmarks (`go test -run=^$ -bench=. -benchmem -benchtime=100ms ./model ./tool ./prompt ./toolexec`)
 
-### Microbenchmarks (`-benchmem -count=3`)
+- **`BenchmarkSSEReaderScan` (100-frame stream):** `5,678 ns/op` (`80 B/op`, `10 allocs/op`).
+- **`BenchmarkManifestSpecs` (20 pre-compiled tools):** `2.160 ns/op` (`0 B/op`, `0 allocs/op`).
+- **`BenchmarkCanonicalJSON`:** `1,479 ns/op` (`2,153 B/op`, `40 allocs/op`).
+- **`BenchmarkExtractGoTestSummary`:** `13,309 ns/op` (`112 B/op`, `3 allocs/op`).
+- **`BenchmarkFormatOffloadStub`:** `11,283 ns/op` (`1,634 B/op`, `8 allocs/op`).
+- **`BenchmarkSchedulerMixedDAG` (8-call RAW/WAR/WAW batch):** `9,376 ns/op` (`4,801 B/op`, `39 allocs/op`).
 
-- **SSE framing (100-frame stream):** `PooledReader.Scan` runs in **4,564-4,622 ns/op** (`80 B/op`, `10 allocs/op`) vs naive `bufio.Scanner` at **8,409-8,493 ns/op** (`36,296 B/op`, `314 allocs/op`), achieving **454x less allocated memory** and handling 128 KiB chunks where default `bufio.Scanner` (64 KiB) fails. (`TestSSELatencyPercentiles` under `-race` over 2,001 frames: `P50 = 1.292 us`, `P95 = 3.125 us`.)
-- **Pre-compiled tool manifest (20 tools):** `Manifest.Definitions(DialectOpenAIStrict)` runs in **~1.76 ns/op** (`0 B/op`, `0 allocs/op`) vs per-turn sorting + reflection at **~21,720 ns/op** (`46,941 B/op`, `582 allocs/op`).
-- **40-turn context compile:** **~554 us/op** (`0 B/op`, `0 allocs/op` for 4 KiB `TokenEstimator` alone).
-- **Hierarchical hazard DAG (8-call mixed batch, 2ms simulated I/O per op):** Sequential `18.08 ms`, contiguous coarse batch `13.63 ms`, hierarchical DAG `4.66 ms` (**3.88x vs sequential, 2.92x vs coarse**, with ~4.0 us scheduling overhead).
+### Reference Applications (`examples/`)
 
-### 40-Turn `CacheOracle` Trajectory (`AnthropicSonnet5m` Pricing Simulation)
+- **Educational Tutor ([`examples/tutor`](examples/tutor)):** `phase=teacher`, `calls=5`, `blocked_quiz=1`, `cache_hit=78.5%`, `prefix_busts=0`; enforces `NarrationGuard` before `send_to_user`, byte-identical main prefix across `Tree.Fork()`, and bounded `WorkerPool(2)`.
+- **Parallel Research ([`examples/research`](examples/research)):** `fetches=6/12`, `blackboard_hits=6`, `cache_hit=81.0%`, `cost=$0.01296`, `children=4`; shares static prefix + `EpochCache` blackboard across 4 concurrent subagent runners with parent ledger rollup.
+- **Coding Harness ([`examples/coding`](examples/coding)):** `sandbox_blocked=true`, `auto_checks=2`, `raw_read_ok=true`, `loop_broken=true`; `os.OpenRoot` blocks `../secret.txt`, `PostMutateCheck` verifies writes, dependent `read_file` observes written `a.go`, and `LoopDetector` breaks stagnant repeats.
 
-| Policy | Actual Input Tok | Hit Rate | Unintended Busts | Simulated USD |
-|---|---:|---:|---:|---:|
-| `Unmanaged` | 1,399,652 | 94.9% | 0 | $0.7983 |
-| `NaiveSlidingWindow` | 311,198 | 17.3% | 36 | $1.1137 (+39.5%) |
-| `WatermarkMasking` | 380,996 | 69.4% | 0 | $0.6485 (-18.8%) |
-| `IngestOffload+WatermarkMasking` | 273,300 | 88.8% | 0 | $0.3193 (-60.0%) |
-
-### Three-App Offline Validation (`TestValidationSummary -race`)
-
-- **Educational Tutor (`prototypes/apps/tutor_test.go`):** 4 LLM calls, `72.6%` cache hit rate, `$0.01522` simulated cost; enforces `Prober -> Teacher` phase switches, `NarrationGuard` prose check, byte-identical main prefix across `Fork()`, and bounded `WorkerPool(2)`.
-- **Parallel Research (`prototypes/apps/research_test.go`):** 4 concurrent workers sharing a static KV prefix (`82.4%` hit rate) and `EpochCache` blackboard (`12` doc reads deduplicated to `6` real fetches).
-- **Coding Harness (`prototypes/apps/coding_test.go`):** `os.OpenRoot` blocks `../secret.txt`; FSM post-mutate auto-check cuts calls from `7` to `5`; `LoopDetector` breaks stuck retries; disjoint writes run in parallel while RAW reads serialize.
-
-*Validation boundary:* Offline suites prove runtime safety, concurrency, zero dependencies, prefix invariants, and deterministic billing math; they do not measure live LLM solve accuracy (`PassRate`), which requires live model evaluation gates before `v0.1.0`.
+*Validation boundary:* Offline suites verify concurrency safety, zero dependencies, HTTP/SSE wire codecs against `httptest.Server`, prefix invariants, and deterministic billing math; live LLM behavior requires running with real provider keys via `HARNESSKIT_LIVE_TEST=1`.
 
 ---
 
 ## Prior Art & Non-Goals
 
-HarnessKit builds directly on lessons from existing open-source harnesses and research:
+HarnessKit builds on verified open-source harness patterns and context-engineering research:
 
-- **Harnesses & SDKs:** `earendil-works/pi` (acyclic layering, transcript-to-wire projection, branchable JSONL tree, replay semantics), `amosblomqvist/learnharness` (stateless per-turn reconstruction, narration guards, phase transitions, reasoning-aware compaction accounting), `sausheong/harness` (sorted `ToolDefs`, disk spill artifacts, compaction circuit breakers), `charmbracelet/crush` & `fantasy` (`iter.Seq` streaming, `cache_warmer.go`, loop detection), `cloudwego/eino`, and `google/adk-go`.
+- **Harnesses & SDKs:** `earendil-works/pi` (acyclic layering, transcript-to-wire projection, branchable JSONL tree, replay semantics), `amosblomqvist/learnharness` (stateless per-turn reconstruction, narration guards, phase transitions, reasoning-aware compaction accounting), `sausheong/harness` (sorted tool definitions, disk spill artifacts, compaction circuit breakers), `charmbracelet/crush` & `fantasy` (`iter.Seq` streaming, loop detection), `cloudwego/eino`, and `google/adk-go`.
 - **Research:** JetBrains Research & TUM (*The Complexity Trap*, observation masking), Manus AI (KV-cache prefix stability), Anthropic (*Effective Context Engineering*, *Advanced Tool Use*, multi-agent scaling), LLMCompiler / ReWOO, and FrugalGPT / RouteLLM.
 
 **Non-goals for v0.1:** custom `$ref` planner syntax, built-in TUI/browser automation, or bundling cloud SDKs/vector databases into the root module.
 
 ---
 
-## Roadmap
+## Roadmap & Git Flow
 
-1. **v0.1.0:** Graduate `prototypes/{sse,typedtool,prompt,toolexec}` into top-level packages (`model`, `tool`, `budget`, `session`, `prompt`, `toolexec`, `harness`, `harnesstest`) plus direct zero-dep HTTP adapters (`provider/anthropic`, `provider/openai`), `examples/`, and live smoke verification (`HARNESSKIT_LIVE_TEST=1`).
-2. **v0.2.0:** Separate optional sub-modules (`mcp`, `contrib/otel`, `provider/bedrock`, `provider/vertex`, `provider/gemini`) and KV-cache locality-aware cascade middleware.
+1. **Git workflow:** `main` tracks tagged releases; `develop` is the active integration branch; feature PRs (`feature/*`) target `develop`.
+2. **Phase 1 (`model`, `tool`, `budget`):** Merged to `develop` via PR #1.
+3. **Phase 2 (`session`, `prompt`):** Merged to `develop` via PR #2.
+4. **Phase 3 (`toolexec`, `harness`, `harnesstest`):** Merged to `develop` via PR #3.
+5. **Phase 4 (`provider/anthropic`, `provider/openai`, `examples/`, `prototypes/` retired):** Merged to `develop` via PR #4 and promoted to `main` via `release/v0.1.0`.
+6. **v0.2.0:** Separate optional extension sub-modules (`mcp`, `contrib/otel`, `provider/bedrock`, `provider/vertex`, `provider/gemini`) and KV-cache locality-aware cascade routing.
