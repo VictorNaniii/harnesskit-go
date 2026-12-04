@@ -4,7 +4,7 @@ A modular, zero-dependency Go 1.26 toolkit ecosystem for building specialized AI
 
 HarnessKit distills verified production patterns from real coding, research, and educational harnesses into composable, independently usable Go packages with deterministic offline verification and zero external dependencies in the core `go.mod`.
 
-> **Repository status:** Iteration 2 (`v0.1.0-alpha` in progress). Core packages [`model`](model), [`tool`](tool), [`budget`](budget), [`session`](session), and [`prompt`](prompt) are implemented at the repository root alongside the remaining Phase 3-4 prototypes in `prototypes/`.
+> **Repository status:** Iteration 3 (`v0.1.0-alpha` in progress). All 8 core packages ([`model`](model), [`tool`](tool), [`budget`](budget), [`session`](session), [`prompt`](prompt), [`toolexec`](toolexec), [`harness`](harness), [`harnesstest`](harnesstest)) are implemented at the repository root with zero external dependencies; Phase 4 adds direct HTTP providers (`provider/anthropic`, `provider/openai`) and `examples/`.
 
 ---
 
@@ -57,7 +57,7 @@ HarnessKit distills verified production patterns from real coding, research, and
                +-------------------+                     +-------------------+
 ```
 
-### Core Packages & Remaining Prototype Modules
+### Core Packages & Remaining Prototypes
 
 | Package | Status | Focus |
 |---|---|---|
@@ -66,8 +66,10 @@ HarnessKit distills verified production patterns from real coding, research, and
 | [`budget`](budget) | Phase 1 | Concurrent parent/child `Ledger`, cache-tier `PriceSchedule` breakdowns, soft/hard `Envelope` limits |
 | [`session`](session) | Phase 2 | Append-only JSONL branchable `Tree`, durable steers, persisted `MaskManifest`, `StateKey[T]`, `MemArtifactStore` / `os.OpenRoot` `DiskArtifactStore` |
 | [`prompt`](prompt) | Phase 2 | 4-stage cache-preserving `Compiler`, EWMA `TokenEstimator`, byte-scanning offload (`ExtractGoTestSummary`, `FormatOffloadStub`), watermark masking |
-| [`prototypes/toolexec`](prototypes/toolexec) | Prototype | Hierarchical prefix RAW/WAR/WAW DAG via `sync.WaitGroup.Go`, opt-in freshness-validated `EpochCache`, `LoopDetector` |
-| [`prototypes/apps`](prototypes/apps) | Prototype | Offline tutor (phase transitions, side-chat fork, `NarrationGuard`), 4-worker parallel research, and coding harness |
+| [`toolexec`](toolexec) | Phase 3 | Hierarchical prefix RAW/WAR/WAW DAG via `sync.WaitGroup.Go`, opt-in freshness-validated `EpochCache`, `LoopDetector` |
+| [`harness`](harness) | Phase 3 | Streaming `Runner`, `Hooks`, bounded `WorkerPool`, `SlogObserver`, `runtime/trace.FlightRecorder` export |
+| [`harnesstest`](harnesstest) | Phase 3 | `ScriptedProvider` with mid-stream fault injection, `FuncProvider`, `CacheOracle`, `AssertPrefixStable` |
+| [`prototypes/apps`](prototypes/apps) | Prototype | Reference validation scenarios scheduled to graduate into `examples/` in Phase 4 |
 
 ---
 
@@ -180,6 +182,7 @@ HarnessKit builds directly on lessons from existing open-source harnesses and re
 
 1. **Git workflow:** `main` tracks tagged releases; `develop` is the active integration branch; feature PRs (`feature/*`) target `develop`.
 2. **Phase 1 (`model`, `tool`, `budget`):** Merged to `develop` via PR #1 with zero external dependencies.
-3. **Phase 2 (`session`, `prompt`):** Implemented at root with `os.OpenRoot` `DiskArtifactStore`, JSONL crash-safe replay, and byte-scanning offload.
-4. **Phases 3-4 (`v0.1.0`):** Graduate `toolexec`, add `harness` and `harnesstest` plus direct HTTP providers (`provider/anthropic`, `provider/openai`) and `examples/`, verify with live smoke tests (`HARNESSKIT_LIVE_TEST=1`), and retire `prototypes/`.
-5. **v0.2.0:** Separate optional extension sub-modules (`mcp`, `contrib/otel`, `provider/bedrock`, `provider/vertex`, `provider/gemini`) and KV-cache locality-aware cascade routing.
+3. **Phase 2 (`session`, `prompt`):** Merged to `develop` via PR #2 with `os.OpenRoot` `DiskArtifactStore`, JSONL crash-safe replay, and byte-scanning offload.
+4. **Phase 3 (`toolexec`, `harness`, `harnesstest`):** Implemented at root with `testing/synctest` bubbles, streaming runner hooks, and `CacheOracle`.
+5. **Phase 4 (`v0.1.0`):** Add direct zero-dep HTTP providers (`provider/anthropic`, `provider/openai`) and `examples/`, run live smoke tests (`HARNESSKIT_LIVE_TEST=1`), and retire `prototypes/`.
+6. **v0.2.0:** Separate optional extension sub-modules (`mcp`, `contrib/otel`, `provider/bedrock`, `provider/vertex`, `provider/gemini`) and KV-cache locality-aware cascade routing.
