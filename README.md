@@ -4,7 +4,7 @@ A modular, zero-dependency Go 1.26 toolkit ecosystem for building specialized AI
 
 HarnessKit distills verified production patterns from real coding, research, and educational harnesses into composable, independently usable Go packages with deterministic offline verification and zero external dependencies in the core `go.mod`.
 
-> **Repository status:** Pre-`v0.1.0` architecture & working Go 1.26 prototypes (`prototypes/`). All tests, race checks, `testing/synctest` bubbles, fuzzers, and offline benchmarks in `prototypes/` compile and run cleanly on `go1.26.5` with zero external dependencies.
+> **Repository status:** Iteration 1 (`v0.1.0-alpha` in progress). Core foundation packages [`model`](model), [`tool`](tool), and [`budget`](budget) are implemented at the repository root alongside the validated research prototypes in `prototypes/` (Phases 2-4 pending graduation into `session`, `prompt`, `toolexec`, `harness`, `harnesstest`, and direct HTTP providers).
 
 ---
 
@@ -57,44 +57,56 @@ HarnessKit distills verified production patterns from real coding, research, and
                +-------------------+                     +-------------------+
 ```
 
-### Current Prototype Modules (`prototypes/`)
+### Phase 1 Core Packages & Prototype Modules
 
-| Package | Focus | Implemented Mechanisms |
+| Package | Status | Focus |
 |---|---|---|
-| [`prototypes/sse`](prototypes/sse) | Streaming framing | Pooled 8 KiB `bufio.Reader`, `ReadSlice('\n')`, `MaxEventBytes` DoS cap, safe owned `Next()` and zero-copy `Scan()` |
-| [`prototypes/typedtool`](prototypes/typedtool) | Typed tools & schemas | `New[In, Out]` with `reflect.TypeFor` + `Type.Fields()`, neutral `*Schema` AST + Anthropic / OpenAI Strict / Gemini lowering, `HealArgs` refusing truncated mutating JSON |
-| [`prototypes/prompt`](prototypes/prompt) | Context & cache stability | 4-tier SHA-256 `PrefixHashes`, atomic `TurnGroup` validation, foreign `ThinkingPart` stripping, ingest `ArtifactStore` offloading + `Slice`/`Grep`, watermark masking, `CacheOracle` |
-| [`prototypes/toolexec`](prototypes/toolexec) | Scheduling & safety | `CanonicalFileKey` symlink resolution, hierarchical prefix RAW/WAR/WAW DAG via `sync.WaitGroup.Go`, opt-in freshness-validated `EpochCache`, `LoopDetector`, cascade crossover math |
-| [`prototypes/apps`](prototypes/apps) | End-to-end validation | Offline tutor (phase transitions, side-chat fork, `NarrationGuard`), 4-worker parallel research (shared KV prefix + blackboard), and coding harness (`os.OpenRoot`, FSM turn elision) |
+| [`model`](model) | Phase 1 | Lazy `iter.Seq2` `Provider` interface, wire types, `ThinkingPart`, `Collect`, pooled `SSEReader` |
+| [`tool`](tool) | Phase 1 | `New[In, Out]` + `NewRaw`, reflect-once neutral `*Schema` AST + multi-dialect lowering, `CanonicalJSON`, `CanonicalFileKey`, safe `HealArgs` |
+| [`budget`](budget) | Phase 1 | Concurrent parent/child `Ledger`, cache-tier `PriceSchedule` breakdowns, soft/hard `Envelope` limits |
+| [`prototypes/prompt`](prototypes/prompt) | Prototype | 4-tier SHA-256 `PrefixHashes`, atomic `TurnGroup`, ingest `ArtifactStore` offloading + `Slice`/`Grep`, watermark masking, `CacheOracle` |
+| [`prototypes/toolexec`](prototypes/toolexec) | Prototype | Hierarchical prefix RAW/WAR/WAW DAG via `sync.WaitGroup.Go`, opt-in freshness-validated `EpochCache`, `LoopDetector` |
+| [`prototypes/apps`](prototypes/apps) | Prototype | Offline tutor (phase transitions, side-chat fork, `NarrationGuard`), 4-worker parallel research, and coding harness |
 
 ---
 
-## Quick Example (Working `prototypes/typedtool` + `prototypes/toolexec`)
+## Quick Example (`model`, `tool`, and `budget`)
 
 ```go
 type readArgs struct {
 	Path string `json:"path" schema:"desc=Relative file path"`
 }
 
-readFile, err := typedtool.New("read_file", "Read a file",
+readFile, err := tool.New("read_file", "Read a file",
 	func(ctx context.Context, in readArgs) (string, error) {
 		b, err := rootFS.ReadFile(in.Path)
 		return string(b), err
 	},
-	typedtool.WithEffects(typedtool.EffectSpec{
-		Kind: typedtool.EffectRead,
+	tool.WithEffects(tool.EffectSpec{
+		Kind: tool.EffectRead,
 		Reads: func(raw json.RawMessage) []string {
 			var a readArgs
 			_ = json.Unmarshal(raw, &a)
-			return []string{toolexec.CanonicalFileKey(workspace, a.Path)}
+			return []string{tool.CanonicalFileKey(workspace, a.Path)}
 		},
 	}),
-	typedtool.WithReplay(typedtool.ReplaySafe),
+	tool.WithReplay(tool.ReplaySafe),
 )
 
-reg := typedtool.NewRegistry()
+reg := tool.NewRegistry()
 reg.Register(readFile)
-manifest := reg.Compile() // immutable, sorted, SHA-256 hashed; DialectOpenAIStrict/Anthropic/Gemini ready
+manifest := reg.Compile() // immutable, sorted, SHA-256 hashed
+
+ledger := budget.NewLedger(budget.Envelope{SoftLimitUSD: 1.00, HardLimitUSD: 5.00})
+req := &model.Request{
+	Model:       "claude-sonnet",
+	Tools:       manifest.Specs(tool.DialectAnthropic),
+	Temperature: new(0.2),
+}
+resp, err := model.Collect(ctx, provider, req)
+if err == nil {
+	_, _ = ledger.Record(resp.Usage, budget.AnthropicSonnet)
+}
 ```
 
 ---
@@ -115,9 +127,9 @@ go test -race -count=1 -v ./...
 go test -run=^$ -bench=. -benchmem -count=3 ./prototypes/...
 
 # Run native Go fuzzers
-go test -run=^$ -fuzz=FuzzSSEReader -fuzztime=3s ./prototypes/sse
-go test -run=^$ -fuzz=FuzzArgHealer -fuzztime=3s ./prototypes/typedtool
-go test -run=^$ -fuzz=FuzzSchemaCompiler -fuzztime=3s ./prototypes/typedtool
+go test -run=^$ -fuzz=FuzzSSEReader -fuzztime=3s ./model
+go test -run=^$ -fuzz=FuzzArgHealer -fuzztime=3s ./tool
+go test -run=^$ -fuzz=FuzzCanonicalJSON -fuzztime=3s ./tool
 ```
 
 ---
@@ -163,7 +175,9 @@ HarnessKit builds directly on lessons from existing open-source harnesses and re
 
 ---
 
-## Roadmap
+## Roadmap & Git Flow
 
-1. **v0.1.0:** Graduate `prototypes/{sse,typedtool,prompt,toolexec}` into top-level packages (`model`, `tool`, `budget`, `session`, `prompt`, `toolexec`, `harness`, `harnesstest`) plus direct zero-dep HTTP adapters (`provider/anthropic`, `provider/openai`), `examples/`, and live smoke verification (`HARNESSKIT_LIVE_TEST=1`).
-2. **v0.2.0:** Separate optional sub-modules (`mcp`, `contrib/otel`, `provider/bedrock`, `provider/vertex`, `provider/gemini`) and KV-cache locality-aware cascade middleware.
+1. **Git workflow:** `main` tracks tagged releases; `develop` is the active integration branch; feature PRs (`feature/*`) target `develop`.
+2. **Phase 1 (`model`, `tool`, `budget`):** Implemented at root with zero external dependencies.
+3. **Phases 2-4 (`v0.1.0`):** Graduate `prototypes/{prompt,toolexec}` into `session`, `prompt`, `toolexec`, `harness`, and `harnesstest`, add direct HTTP providers (`provider/anthropic`, `provider/openai`) and `examples/`, verify with live smoke tests (`HARNESSKIT_LIVE_TEST=1`), and retire `prototypes/`.
+4. **v0.2.0:** Separate optional extension sub-modules (`mcp`, `contrib/otel`, `provider/bedrock`, `provider/vertex`, `provider/gemini`) and KV-cache locality-aware cascade routing.
