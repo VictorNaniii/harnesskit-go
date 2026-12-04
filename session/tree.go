@@ -266,13 +266,13 @@ func (t *Tree) AppendGroup(ctx context.Context, branch string, g TurnGroup) (str
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	t.seq++
-	id := fmt.Sprintf("node_%04d", t.seq)
+	nextSeq := t.seq + 1
+	id := fmt.Sprintf("node_%04d", nextSeq)
 	parent := t.heads[branch]
 	gCopy := g
 	gCopy.Messages = append([]model.Message(nil), g.Messages...)
 	e := Entry{
-		Seq:       t.seq,
+		Seq:       nextSeq,
 		ID:        id,
 		Branch:    branch,
 		ParentID:  parent,
@@ -311,9 +311,9 @@ func (t *Tree) Fork(ctx context.Context, newBranch, ancestorID, phase string) er
 			manifestPtr = &mc
 		}
 	}
-	t.seq++
+	nextSeq := t.seq + 1
 	e := Entry{
-		Seq:       t.seq,
+		Seq:       nextSeq,
 		Branch:    newBranch,
 		ParentID:  ancestorID,
 		Kind:      KindFork,
@@ -328,9 +328,9 @@ func (t *Tree) Fork(ctx context.Context, newBranch, ancestorID, phase string) er
 func (t *Tree) SetPhase(ctx context.Context, branch, phase string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.seq++
+	nextSeq := t.seq + 1
 	return t.appendEntry(ctx, Entry{
-		Seq:       t.seq,
+		Seq:       nextSeq,
 		Branch:    branch,
 		Kind:      KindPhase,
 		Timestamp: t.clock().UTC(),
@@ -349,10 +349,10 @@ func (t *Tree) Phase(branch string) string {
 func (t *Tree) CommitManifest(ctx context.Context, branch string, m MaskManifest) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.seq++
+	nextSeq := t.seq + 1
 	mc := m.Clone()
 	return t.appendEntry(ctx, Entry{
-		Seq:       t.seq,
+		Seq:       nextSeq,
 		Branch:    branch,
 		Kind:      KindMaskManifest,
 		Timestamp: t.clock().UTC(),
@@ -371,9 +371,9 @@ func (t *Tree) Manifest(branch string) MaskManifest {
 func (t *Tree) CommitCheckpoint(ctx context.Context, branch, summary string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.seq++
+	nextSeq := t.seq + 1
 	return t.appendEntry(ctx, Entry{
-		Seq:        t.seq,
+		Seq:        nextSeq,
 		Branch:     branch,
 		Kind:       KindCheckpoint,
 		Timestamp:  t.clock().UTC(),
@@ -392,14 +392,14 @@ func (t *Tree) Checkpoint(branch string) string {
 func (t *Tree) EnqueueSteer(ctx context.Context, branch, text string) (Steer, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.seq++
+	nextSeq := t.seq + 1
 	st := Steer{
-		ID:        fmt.Sprintf("steer_%04d", t.seq),
+		ID:        fmt.Sprintf("steer_%04d", nextSeq),
 		Text:      text,
 		CreatedAt: t.clock().UTC(),
 	}
 	if err := t.appendEntry(ctx, Entry{
-		Seq:       t.seq,
+		Seq:       nextSeq,
 		Branch:    branch,
 		Kind:      KindSteerEnqueue,
 		Timestamp: st.CreatedAt,
@@ -427,9 +427,9 @@ func (t *Tree) PendingSteers(branch string) []Steer {
 func (t *Tree) AckSteer(ctx context.Context, branch, steerID string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.seq++
+	nextSeq := t.seq + 1
 	return t.appendEntry(ctx, Entry{
-		Seq:       t.seq,
+		Seq:       nextSeq,
 		Branch:    branch,
 		Kind:      KindSteerAck,
 		Timestamp: t.clock().UTC(),

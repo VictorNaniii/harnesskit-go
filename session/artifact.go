@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // ErrArtifactNotFound indicates no artifact exists for the requested ID.
@@ -122,7 +123,8 @@ func (s *MemArtifactStore) Stat(_ context.Context, id string) (ArtifactMeta, err
 // DiskArtifactStore is a content-addressed ArtifactStore confined to a
 // workspace directory via Go 1.24+ os.OpenRoot.
 type DiskArtifactStore struct {
-	root *os.Root
+	root   *os.Root
+	tmpSeq atomic.Uint64
 }
 
 // OpenDiskArtifactStore creates dir if needed and confines all artifact I/O to dir.
@@ -145,7 +147,8 @@ func (s *DiskArtifactStore) Close() error {
 	return s.root.Close()
 }
 
-// Put writes data idempotently using O_CREATE|O_EXCL under its content-addressed ID.
+// Put writes data atomically via a unique temp file, Sync, Close, and
+// os.Root.Rename under its content-addressed ID.
 func (s *DiskArtifactStore) Put(ctx context.Context, data []byte) (ArtifactMeta, error) {
 	if err := ctx.Err(); err != nil {
 		return ArtifactMeta{}, err
@@ -157,24 +160,33 @@ func (s *DiskArtifactStore) Put(ctx context.Context, data []byte) (ArtifactMeta,
 		return meta, nil
 	}
 
-	f, err := s.root.OpenFile(id, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	tmp := fmt.Sprintf(".tmp_%s_%d", id, s.tmpSeq.Add(1))
+	f, err := s.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return meta, nil
-		}
 		return ArtifactMeta{}, err
 	}
-	if _, werr := f.Write(data); werr != nil {
+	cleanupTmp := func() {
 		_ = f.Close()
-		_ = s.root.Remove(id)
+		_ = s.root.Remove(tmp)
+	}
+	if _, werr := f.Write(data); werr != nil {
+		cleanupTmp()
 		return ArtifactMeta{}, werr
 	}
 	if serr := f.Sync(); serr != nil {
-		_ = f.Close()
+		cleanupTmp()
 		return ArtifactMeta{}, serr
 	}
 	if cerr := f.Close(); cerr != nil {
+		_ = s.root.Remove(tmp)
 		return ArtifactMeta{}, cerr
+	}
+	if rerr := s.root.Rename(tmp, id); rerr != nil {
+		_ = s.root.Remove(tmp)
+		if _, serr := s.root.Stat(id); serr == nil {
+			return meta, nil
+		}
+		return ArtifactMeta{}, rerr
 	}
 	return meta, nil
 }

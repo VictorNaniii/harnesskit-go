@@ -110,6 +110,7 @@ type CompiledRequest struct {
 	TierTokenCount [4]int
 	TotalTokens    int
 	OffloadedCount int
+	OffloadedNow   bool
 	MaskedCount    int
 	CompactedNow   bool
 }
@@ -178,7 +179,7 @@ func (c *Compiler) CompileBranch(
 	if err != nil {
 		return nil, err
 	}
-	if res.CompactedNow {
+	if res.CompactedNow || res.OffloadedNow {
 		if err := tree.CommitManifest(ctx, branch, res.Manifest); err != nil {
 			return nil, err
 		}
@@ -204,7 +205,32 @@ func (c *Compiler) Compile(ctx context.Context, in CompileInput) (*CompiledReque
 	checkpointMsgs := cloneMessages(in.Checkpoint)
 	volatileMsgs := cloneMessages(in.VolatileTail)
 
+	manifest := in.ExistingManifest.Clone()
+
+	// Apply persisted mask tombstones and cached offload stubs BEFORE Stage 2
+	// so previously processed oversized tool outputs never re-hash or re-write.
+	maskedCount := 0
 	offloaded := 0
+	for gi := range groups {
+		for mi := range groups[gi].Messages {
+			for pi := range groups[gi].Messages[mi].Parts {
+				p := &groups[gi].Messages[mi].Parts[pi]
+				if entry, ok := manifest.Lookup(groups[gi].ID, mi, pi); ok {
+					p.ArtifactID = entry.ArtifactID
+					p.Text = entry.Tombstone
+					maskedCount++
+					continue
+				}
+				if off, ok := manifest.LookupOffload(groups[gi].ID, mi, pi); ok {
+					p.ArtifactID = off.ArtifactID
+					p.Text = off.Tombstone
+					offloaded++
+				}
+			}
+		}
+	}
+
+	offloadedNow := false
 	if c.cfg.Policy == PolicyIngestOffloadWatermarkMasking {
 		for gi := range groups {
 			for mi := range groups[gi].Messages {
@@ -219,31 +245,24 @@ func (c *Compiler) Compile(ctx context.Context, in CompileInput) (*CompiledReque
 						if err != nil {
 							return nil, err
 						}
+						stub := FormatOffloadStub(meta, raw, 4, 4)
 						p.ArtifactID = meta.ID
-						p.Text = FormatOffloadStub(meta, raw, 4, 4)
+						p.Text = stub
+						manifest.Offloads = append(manifest.Offloads, session.MaskEntry{
+							GroupID:    groups[gi].ID,
+							MsgIndex:   mi,
+							PartIndex:  pi,
+							ArtifactID: meta.ID,
+							Tombstone:  stub,
+						})
 						offloaded++
+						offloadedNow = true
 					}
 				}
 			}
 		}
 	}
-
-	manifest := in.ExistingManifest.Clone()
 	manifest.OffloadedCount = offloaded
-
-	maskedCount := 0
-	for gi := range groups {
-		for mi := range groups[gi].Messages {
-			for pi := range groups[gi].Messages[mi].Parts {
-				if entry, ok := manifest.Lookup(groups[gi].ID, mi, pi); ok {
-					p := &groups[gi].Messages[mi].Parts[pi]
-					p.ArtifactID = entry.ArtifactID
-					p.Text = entry.Tombstone
-					maskedCount++
-				}
-			}
-		}
-	}
 
 	staticTok := c.est.EstimateMessages(staticMsgs)
 	ckptTok := c.est.EstimateMessages(checkpointMsgs)
@@ -376,6 +395,7 @@ func (c *Compiler) Compile(ctx context.Context, in CompileInput) (*CompiledReque
 		TierTokenCount: [4]int{staticTok, ckptTok, tailTok, volatileTok},
 		TotalTokens:    totalTok,
 		OffloadedCount: offloaded,
+		OffloadedNow:   offloadedNow,
 		MaskedCount:    maskedCount,
 		CompactedNow:   compactedNow,
 	}, nil

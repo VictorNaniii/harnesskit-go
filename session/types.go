@@ -29,6 +29,7 @@ type MaskManifest struct {
 	Epoch          int         `json:"epoch"`
 	MaskedUpToID   string      `json:"masked_up_to_id,omitempty"`
 	Entries        []MaskEntry `json:"entries,omitempty"`
+	Offloads       []MaskEntry `json:"offloads,omitempty"`
 	OffloadedCount int         `json:"offloaded_count,omitempty"`
 }
 
@@ -42,12 +43,27 @@ func (m MaskManifest) Lookup(groupID string, msgIdx, partIdx int) (MaskEntry, bo
 	return MaskEntry{}, false
 }
 
+// LookupOffload returns a cached ingest offload entry if (groupID, msgIdx, partIdx)
+// was already spilled to ArtifactStore.
+func (m MaskManifest) LookupOffload(groupID string, msgIdx, partIdx int) (MaskEntry, bool) {
+	for _, e := range m.Offloads {
+		if e.GroupID == groupID && e.MsgIndex == msgIdx && e.PartIndex == partIdx {
+			return e, true
+		}
+	}
+	return MaskEntry{}, false
+}
+
 // Clone returns an independent deep copy of m.
 func (m MaskManifest) Clone() MaskManifest {
 	out := m
 	if len(m.Entries) > 0 {
 		out.Entries = make([]MaskEntry, len(m.Entries))
 		copy(out.Entries, m.Entries)
+	}
+	if len(m.Offloads) > 0 {
+		out.Offloads = make([]MaskEntry, len(m.Offloads))
+		copy(out.Offloads, m.Offloads)
 	}
 	return out
 }

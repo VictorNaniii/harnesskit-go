@@ -164,3 +164,69 @@ func TestSessionIntegrationRestartPrefixStability(t *testing.T) {
 		t.Fatalf("unexpected break-even value: %v", k)
 	}
 }
+
+type countingStore struct {
+	inner session.ArtifactStore
+	puts  int
+}
+
+func (s *countingStore) Put(ctx context.Context, data []byte) (session.ArtifactMeta, error) {
+	s.puts++
+	return s.inner.Put(ctx, data)
+}
+
+func (s *countingStore) Get(ctx context.Context, id string) ([]byte, error) {
+	return s.inner.Get(ctx, id)
+}
+
+func (s *countingStore) Stat(ctx context.Context, id string) (session.ArtifactMeta, error) {
+	return s.inner.Stat(ctx, id)
+}
+
+func TestOffloadPersistedOnceAcrossTurns(t *testing.T) {
+	ctx := context.Background()
+	cs := &countingStore{inner: session.NewMemArtifactStore()}
+	tree := session.NewTree("main", "code")
+	c := NewCompiler(Config{
+		Policy:                PolicyIngestOffloadWatermarkMasking,
+		TargetProvider:        model.ProviderAnthropic,
+		OffloadThresholdBytes: 256,
+		WindowTokens:          32000,
+	}, cs, NewTokenEstimator())
+
+	staticPrefix := []model.Message{{Role: model.RoleSystem, Parts: []model.Part{{Kind: model.PartText, Text: "Rules"}}}}
+	_, err := tree.AppendGroup(ctx, "main", session.TurnGroup{
+		ID: "big_1",
+		Messages: []model.Message{
+			{Role: model.RoleAssistant, Parts: []model.Part{{Kind: model.PartToolUse, ToolCallID: "c1", ToolName: "bash"}}},
+			{Role: model.RoleUser, Parts: []model.Part{{Kind: model.PartToolResult, ToolCallID: "c1", ToolName: "bash", Text: strings.Repeat("verbose log\n", 100)}}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var firstHashes [4][32]byte
+	for i := range 5 {
+		res, cerr := c.CompileBranch(ctx, tree, "main", staticPrefix, nil)
+		if cerr != nil {
+			t.Fatal(cerr)
+		}
+		if i == 0 {
+			firstHashes = res.PrefixHashes
+			if !res.OffloadedNow || res.OffloadedCount != 1 {
+				t.Fatalf("expected initial offload on turn 0, got now=%v count=%d", res.OffloadedNow, res.OffloadedCount)
+			}
+		} else {
+			if res.OffloadedNow || res.OffloadedCount != 1 {
+				t.Fatalf("turn %d unexpectedly re-offloaded: now=%v count=%d", i, res.OffloadedNow, res.OffloadedCount)
+			}
+			if res.PrefixHashes != firstHashes {
+				t.Fatalf("turn %d prefix hash drifted", i)
+			}
+		}
+	}
+	if cs.puts != 1 {
+		t.Fatalf("expected exactly 1 ArtifactStore.Put across 5 CompileBranch calls, got %d", cs.puts)
+	}
+}

@@ -187,3 +187,76 @@ func TestStateKeyBranchIsolationAndConcurrency(t *testing.T) {
 		t.Fatalf("state branch isolation broken: main=%d(%v) worker=%d(%v)", vMain, okM, vWork, okW)
 	}
 }
+
+type failingAppendStore struct {
+	fail bool
+	logs []Entry
+}
+
+func (s *failingAppendStore) Append(_ context.Context, e Entry) error {
+	if s.fail {
+		return errors.New("disk full")
+	}
+	s.logs = append(s.logs, e)
+	return nil
+}
+
+func (s *failingAppendStore) Load(_ context.Context) ([]Entry, error) {
+	return append([]Entry(nil), s.logs...), nil
+}
+
+func TestFailedAppendPreservesSeqAndConcurrentDiskPut(t *testing.T) {
+	ctx := context.Background()
+	st := &failingAppendStore{fail: true}
+	tree := NewTree("main", "code", WithStore(st))
+
+	if _, err := tree.AppendGroup(ctx, "main", TurnGroup{ID: "g1"}); err == nil {
+		t.Fatalf("expected failingAppendStore error")
+	}
+	if tree.Head("main") != "" || len(tree.Groups("main")) != 0 {
+		t.Fatalf("failed append mutated tree state")
+	}
+
+	st.fail = false
+	id, err := tree.AppendGroup(ctx, "main", TurnGroup{ID: "g1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id != "node_0001" {
+		t.Fatalf("failed append leaked seq: expected node_0001, got %s", id)
+	}
+
+	artDir := filepath.Join(t.TempDir(), "concurrent_art")
+	ds, err := OpenDiskArtifactStore(artDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ds.Close()
+
+	blob := []byte(strings.Repeat("atomic-payload-", 200))
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			m, putErr := ds.Put(ctx, blob)
+			if putErr != nil {
+				t.Errorf("concurrent Put failed: %v", putErr)
+				return
+			}
+			got, getErr := ds.Get(ctx, m.ID)
+			if getErr != nil || string(got) != string(blob) {
+				t.Errorf("concurrent Get mismatch: err=%v len=%d", getErr, len(got))
+			}
+		})
+	}
+	wg.Wait()
+
+	entries, err := os.ReadDir(artDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ent := range entries {
+		if strings.HasPrefix(ent.Name(), ".tmp_") {
+			t.Fatalf("leftover temp file in artifact store: %s", ent.Name())
+		}
+	}
+}
