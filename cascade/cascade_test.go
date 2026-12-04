@@ -258,3 +258,43 @@ func TestRouterEndToEndWithRunnerAndArtifactTools(t *testing.T) {
 		break
 	}
 }
+
+func TestUnsetPricingDoesNotBypassWeakAndVerifierCancelAborts(t *testing.T) {
+	weak := harnesstest.NewScriptedProvider(
+		harnesstest.ScriptedStep{Text: "weak-still-used"},
+		harnesstest.ScriptedStep{Text: "bad-draft"},
+	)
+	strong := harnesstest.NewScriptedProvider(
+		harnesstest.ScriptedStep{Text: "strong-never-called"},
+	)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	router := cascade.New(cascade.Config{
+		Weak:   weak,
+		Strong: strong,
+		Verifier: func(_ context.Context, _ *model.Request, resp *model.Response) (bool, string) {
+			if len(resp.Message.Parts) > 0 && resp.Message.Parts[0].Text == "bad-draft" {
+				cancel()
+				return false, "canceled during verify"
+			}
+			return true, "ok"
+		},
+	})
+
+	// Unset pricing (0) with warm prefix must NOT permanently lock out Weak.
+	router.MarkStrongWarm(80000)
+	resp, err := model.Collect(ctx, router, &model.Request{Model: "m"})
+	if err != nil || resp.Message.Parts[0].Text != "weak-still-used" || len(strong.Seen()) != 0 {
+		t.Fatalf("expected weak to run with unset pricing, resp=%+v strong=%d err=%v", resp, len(strong.Seen()), err)
+	}
+
+	// Context canceled inside Verifier must abort instead of escalating to Strong.
+	if _, err := model.Collect(ctx, router, &model.Request{Model: "m"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from verifier cancel, got %v", err)
+	}
+	if len(strong.Seen()) != 0 || router.Stats().EscalatedVerifier != 0 {
+		t.Fatalf("expected 0 strong escalations on verifier cancel, strong=%d stats=%+v", len(strong.Seen()), router.Stats())
+	}
+}

@@ -298,7 +298,7 @@ func (r *Router) Stream(ctx context.Context, req *model.Request) iter.Seq2[model
 			return
 		}
 
-		if hot >= r.cfg.WarmPrefixThreshold && strongProv != nil {
+		if hot >= r.cfg.WarmPrefixThreshold && strongProv != nil && r.cfg.StrongPricing.InputPerMTok > 0 {
 			delta := max(1, reqTokens-hot)
 			keepUSD, switchUSD := MidThreadSwitchCost(r.cfg.StrongPricing, r.cfg.WeakPricing, hot, delta, r.cfg.ExpectedOutputTokens)
 			if keepUSD <= switchUSD {
@@ -329,6 +329,10 @@ func (r *Router) Stream(ctx context.Context, req *model.Request) iter.Seq2[model
 			if ok {
 				r.recordDecision(DecisionWeakAccepted, weakReq.Model, reason, hot, 0, 0)
 				replayResponse(resp, yield)
+				return
+			}
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				yield(model.StreamEvent{}, ctxErr)
 				return
 			}
 			if strongProv == nil {

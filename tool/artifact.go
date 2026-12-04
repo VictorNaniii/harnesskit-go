@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -81,41 +82,59 @@ func NewArtifactSliceTool(store ArtifactReader, maxBytes int) (*Entry, error) {
 			var buf strings.Builder
 			header := fmt.Sprintf("artifact %s (lines %d-%d of %d):\n", id, start, end, len(lines))
 			if maxBytes <= len(header) {
-				return header[:maxBytes], nil
+				return truncateUTF8Prefix(header, maxBytes), nil
 			}
 			buf.WriteString(header)
 
-			lastShown := start - 1
+			var lineEnds []int
 			truncated := false
 			for ln := start; ln <= end; ln++ {
 				entry := fmt.Sprintf("%d: %s\n", ln, lines[ln-1])
 				if buf.Len()+len(entry) > maxBytes {
-					if lastShown == start-1 {
-						avail := maxBytes - buf.Len()
-						if avail > 0 {
-							if avail < len(entry) {
-								buf.WriteString(entry[:avail])
-							} else {
-								buf.WriteString(entry)
-							}
-						}
-						lastShown = ln
-					}
 					truncated = true
 					break
 				}
 				buf.WriteString(entry)
-				lastShown = ln
+				lineEnds = append(lineEnds, buf.Len())
 			}
-			if truncated {
-				note := fmt.Sprintf("[truncated at max_bytes=%d; last_line=%d]", maxBytes, lastShown)
-				if buf.Len()+len(note) <= maxBytes {
-					buf.WriteString(note)
-				} else {
-					buf.WriteString("\n" + note)
+			if !truncated {
+				return strings.TrimRight(buf.String(), "\n"), nil
+			}
+
+			if len(lineEnds) == 0 {
+				note := fmt.Sprintf("[truncated at max_bytes=%d; last_line=%d]", maxBytes, start)
+				if len(header)+len(note) > maxBytes {
+					if len(header)+len("[truncated]") <= maxBytes {
+						return header + "[truncated]", nil
+					}
+					return strings.TrimRight(header, "\n"), nil
+				}
+				linePrefix := fmt.Sprintf("%d: %s", start, lines[start-1])
+				avail := maxBytes - len(header) - len(note) - 1
+				if avail > 0 {
+					trimmed := truncateUTF8Prefix(linePrefix, avail)
+					return header + trimmed + "\n" + note, nil
+				}
+				return header + note, nil
+			}
+
+			lastLine := start + len(lineEnds) - 1
+			note := fmt.Sprintf("[truncated at max_bytes=%d; last_line=%d]", maxBytes, lastLine)
+			for len(lineEnds) > 0 && lineEnds[len(lineEnds)-1]+len(note) > maxBytes {
+				lineEnds = lineEnds[:len(lineEnds)-1]
+				if len(lineEnds) > 0 {
+					lastLine = start + len(lineEnds) - 1
+					note = fmt.Sprintf("[truncated at max_bytes=%d; last_line=%d]", maxBytes, lastLine)
 				}
 			}
-			return strings.TrimRight(buf.String(), "\n"), nil
+			if len(lineEnds) == 0 {
+				note = fmt.Sprintf("[truncated at max_bytes=%d; last_line=%d]", maxBytes, start)
+				if len(header)+len(note) <= maxBytes {
+					return header + note, nil
+				}
+				return strings.TrimRight(header, "\n"), nil
+			}
+			return buf.String()[:lineEnds[len(lineEnds)-1]] + note, nil
 		},
 		WithEffects(EffectSpec{
 			Kind:  EffectRead,
@@ -263,4 +282,18 @@ func splitArtifactLines(raw []byte) []string {
 		lines = append(lines, strings.TrimRight(string(line), "\r\n"))
 	}
 	return lines
+}
+
+func truncateUTF8Prefix(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	n := maxBytes
+	for n > 0 && maxBytes-n < 4 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }

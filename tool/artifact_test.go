@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/VictorNaniii/harnesskit-go/session"
 	"github.com/VictorNaniii/harnesskit-go/tool"
@@ -94,14 +95,27 @@ func TestArtifactToolsLifecycle(t *testing.T) {
 		t.Fatalf("expected recoverable missing artifact error, got res=%+v err=%v", missingRes, err)
 	}
 
-	// Byte-capped slice preserves truncation note.
-	cappedSlice, err := tool.NewArtifactSliceTool(store, 90)
+	// Byte-capped slice preserves truncation note without exceeding maxBytes or splitting UTF-8 runes.
+	cappedSlice, err := tool.NewArtifactSliceTool(store, 110)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cappedRes, err := cappedSlice.Execute(ctx, json.RawMessage(`{"artifact_id":"`+meta.ID+`","start_line":1,"end_line":10}`))
-	if err != nil || cappedRes.IsError || !strings.Contains(cappedRes.Text, "[truncated at max_bytes=90") {
-		t.Fatalf("expected capped slice truncation note, got res=%+v err=%v", cappedRes, err)
+	if err != nil || cappedRes.IsError || len(cappedRes.Text) > 110 || !strings.Contains(cappedRes.Text, "[truncated at max_bytes=110") {
+		t.Fatalf("expected bounded capped slice note, got len=%d res=%+v err=%v", len(cappedRes.Text), cappedRes, err)
+	}
+
+	utf8Meta, err := store.Put(ctx, []byte(strings.Repeat("\u00e9", 60)+"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	utf8Slice, err := tool.NewArtifactSliceTool(store, 115)
+	if err != nil {
+		t.Fatal(err)
+	}
+	utf8Res, err := utf8Slice.Execute(ctx, json.RawMessage(`{"artifact_id":"`+utf8Meta.ID+`","start_line":1,"end_line":1}`))
+	if err != nil || utf8Res.IsError || len(utf8Res.Text) > 115 || !utf8.ValidString(utf8Res.Text) || !strings.Contains(utf8Res.Text, "[truncated at max_bytes=115") {
+		t.Fatalf("expected valid UTF-8 bounded slice, got valid=%v len=%d text=%q err=%v", utf8.ValidString(utf8Res.Text), len(utf8Res.Text), utf8Res.Text, err)
 	}
 
 	// Grep with CaseInsensitive, overlapping context merging, and "--" hunk separator.
