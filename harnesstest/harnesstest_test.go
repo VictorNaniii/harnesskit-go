@@ -132,6 +132,10 @@ func TestCacheOracleAssertPrefixStableAndHarnessSynctest(t *testing.T) {
 		runner := harness.New(sp, harness.Config{
 			Model:    "scripted",
 			Manifest: reg.Compile(),
+			System: []model.SystemPart{{
+				Text:            strings.Repeat("System prompt baseline instructions. ", 140),
+				CacheBreakpoint: true,
+			}},
 		})
 		res, err := runner.Run(t.Context(), harness.RunInput{Prompt: "ping"})
 		if err != nil {
@@ -139,6 +143,24 @@ func TestCacheOracleAssertPrefixStableAndHarnessSynctest(t *testing.T) {
 		}
 		if res.FinalText != "Final: pong" || res.LLMCalls != 2 {
 			t.Fatalf("unexpected synctest result: %+v", res)
+		}
+
+		seenReqs := sp.Seen()
+		if len(seenReqs) != 2 {
+			t.Fatalf("expected 2 seen requests, got %d", len(seenReqs))
+		}
+		reqOracle := NewCacheOracle("runner-req", AnthropicSonnet5m, prompt.NewTokenEstimator())
+		rb1 := reqOracle.RecordRequest(seenReqs[0], 20, false)
+		rb2 := reqOracle.RecordRequest(seenReqs[1], 20, false)
+		if rb1.CacheWriteTokens == 0 || rb2.CacheReadTokens == 0 || reqOracle.Report().PrefixBusts != 0 {
+			t.Fatalf("unexpected RecordRequest billing: rb1=%+v rb2=%+v rep=%+v", rb1, rb2, reqOracle.Report())
+		}
+
+		mutated := *seenReqs[1]
+		mutated.System = []model.SystemPart{{Text: "Changed system prompt.", CacheBreakpoint: true}}
+		rb3 := reqOracle.RecordRequest(&mutated, 20, false)
+		if !rb3.PrefixBust || reqOracle.Report().PrefixBusts != 1 {
+			t.Fatalf("expected RecordRequest prefix bust on changed system: rb3=%+v rep=%+v", rb3, reqOracle.Report())
 		}
 	})
 

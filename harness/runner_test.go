@@ -244,3 +244,96 @@ func TestRunnerFatalErrorAndHardBudget(t *testing.T) {
 		t.Fatalf("expected budget exceeded error, got %v", err)
 	}
 }
+
+func TestRunnerSystemNotDuplicatedAndMultimodalParts(t *testing.T) {
+	ctx := context.Background()
+	reg := tool.NewRegistry()
+
+	type snapArg struct {
+		Target string `json:"target"`
+	}
+	imgBytes := []byte{0x89, 0x50, 0x4e, 0x47}
+	imgTool, err := tool.New("screenshot", "Capture image", func(_ context.Context, a snapArg) (tool.Result, error) {
+		return tool.Result{
+			Text: "captured " + a.Target,
+			Parts: []model.Part{{
+				Kind:     model.PartImage,
+				MimeType: "image/png",
+				Data:     bytes.Clone(imgBytes),
+			}},
+		}, nil
+	}, tool.WithEffects(tool.EffectSpec{
+		Kind:  tool.EffectRead,
+		Reads: func(json.RawMessage) []string { return []string{"screen:main"} },
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg.Register(imgTool)
+
+	tree := session.NewTree("main", "")
+	prov := &stubProvider{
+		steps: [][]model.StreamEvent{
+			{
+				{Kind: model.EventToolCallDone, ToolCall: &model.ToolCall{ID: "c1", Name: "screenshot", Input: json.RawMessage(`{"target":"app"}`)}},
+				{Kind: model.EventDone, StopReason: model.StopToolUse},
+			},
+			{
+				{Kind: model.EventTextDelta, Text: "saw screenshot"},
+				{Kind: model.EventDone, StopReason: model.StopEndTurn},
+			},
+		},
+	}
+
+	sys := []model.SystemPart{{Text: "You are a concise Go agent.", CacheBreakpoint: true}}
+	r := New(prov, Config{
+		Model:    "m",
+		Manifest: reg.Compile(),
+		System:   sys,
+		Tree:     tree,
+	})
+	res, err := r.Run(ctx, RunInput{Prompt: "take a screenshot"})
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if res.FinalText != "saw screenshot" || len(prov.seen) != 2 {
+		t.Fatalf("unexpected run result: %+v seen=%d", res, len(prov.seen))
+	}
+
+	for i, req := range prov.seen {
+		if len(req.System) != 1 || req.System[0].Text != "You are a concise Go agent." {
+			t.Fatalf("request %d unexpected System: %+v", i, req.System)
+		}
+		for _, m := range req.Messages {
+			if m.Role == model.RoleSystem {
+				t.Fatalf("request %d duplicated RoleSystem in req.Messages: %+v", i, req.Messages)
+			}
+		}
+	}
+
+	var sawImgInReq bool
+	for _, m := range prov.seen[1].Messages {
+		for _, p := range m.Parts {
+			if p.Kind == model.PartImage && p.MimeType == "image/png" && bytes.Equal(p.Data, imgBytes) {
+				sawImgInReq = true
+			}
+		}
+	}
+	if !sawImgInReq {
+		t.Fatalf("expected multimodal PartImage in second request messages: %+v", prov.seen[1].Messages)
+	}
+
+	var sawImgInTree bool
+	for _, g := range tree.Groups("main") {
+		for _, m := range g.Messages {
+			for _, p := range m.Parts {
+				if p.Kind == model.PartImage && p.MimeType == "image/png" && bytes.Equal(p.Data, imgBytes) {
+					sawImgInTree = true
+				}
+			}
+		}
+	}
+	if !sawImgInTree {
+		t.Fatalf("expected multimodal PartImage in tree.Groups")
+	}
+}

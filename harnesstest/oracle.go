@@ -117,15 +117,74 @@ func (o *CacheOracle) Record(req *prompt.CompiledRequest, outputTokens int, expe
 		return TurnBilling{}
 	}
 	spans := make([]msgSpan, len(req.Messages))
-	totalTokens := 0
 	for i, m := range req.Messages {
 		b, _ := json.Marshal(m)
-		tok := o.est.EstimateMessages([]model.Message{m})
 		spans[i] = msgSpan{
 			hash:   sha256.Sum256(b),
-			tokens: tok,
+			tokens: o.est.EstimateMessages([]model.Message{m}),
 		}
-		totalTokens += tok
+	}
+	return o.recordSpans(spans, req.Breakpoints, outputTokens, expectedCompaction)
+}
+
+// RecordRequest simulates billing and longest-common-prefix hits for a full
+// provider request in prefix order (Tools, System, Messages), mapping system
+// CacheBreakpoint entries and req.Breakpoints into span indices.
+func (o *CacheOracle) RecordRequest(req *model.Request, outputTokens int, expectedCompaction bool) TurnBilling {
+	if req == nil {
+		return TurnBilling{}
+	}
+	spans := make([]msgSpan, 0, len(req.Tools)+len(req.System)+len(req.Messages))
+	var breakpoints []int
+
+	for _, t := range req.Tools {
+		b, _ := json.Marshal(t)
+		spans = append(spans, msgSpan{
+			hash:   hashLabeledSpan("tool", b),
+			tokens: o.est.EstimateText(string(b)),
+		})
+	}
+	for _, sp := range req.System {
+		b, _ := json.Marshal(sp)
+		spans = append(spans, msgSpan{
+			hash:   hashLabeledSpan("sys", b),
+			tokens: o.est.EstimateText(sp.Text),
+		})
+		if sp.CacheBreakpoint {
+			breakpoints = append(breakpoints, len(spans)-1)
+		}
+	}
+
+	msgOffset := len(spans)
+	for _, m := range req.Messages {
+		b, _ := json.Marshal(m)
+		spans = append(spans, msgSpan{
+			hash:   hashLabeledSpan("msg", b),
+			tokens: o.est.EstimateMessages([]model.Message{m}),
+		})
+	}
+	for _, bp := range req.Breakpoints {
+		if bp >= 0 && bp < len(req.Messages) {
+			breakpoints = append(breakpoints, msgOffset+bp)
+		}
+	}
+	return o.recordSpans(spans, breakpoints, outputTokens, expectedCompaction)
+}
+
+func hashLabeledSpan(tag string, payload []byte) [32]byte {
+	h := sha256.New()
+	_, _ = h.Write([]byte(tag))
+	_, _ = h.Write([]byte{':'})
+	_, _ = h.Write(payload)
+	var sum [32]byte
+	copy(sum[:], h.Sum(nil))
+	return sum
+}
+
+func (o *CacheOracle) recordSpans(spans []msgSpan, breakpoints []int, outputTokens int, expectedCompaction bool) TurnBilling {
+	totalTokens := 0
+	for _, s := range spans {
+		totalTokens += s.tokens
 	}
 
 	bestLCP := 0
@@ -167,8 +226,8 @@ func (o *CacheOracle) Record(req *prompt.CompiledRequest, outputTokens int, expe
 	}
 
 	cachedEndToks := 0
-	if len(req.Breakpoints) > 0 {
-		for _, bp := range req.Breakpoints {
+	if len(breakpoints) > 0 {
+		for _, bp := range breakpoints {
 			if bp >= 0 && bp < len(spans) {
 				cp := make([]msgSpan, bp+1)
 				copy(cp, spans[:bp+1])

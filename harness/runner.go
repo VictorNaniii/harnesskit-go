@@ -181,7 +181,7 @@ func (r *Runner) Stream(ctx context.Context, in RunInput) iter.Seq2[Event, error
 			}
 		}
 
-		staticPrefix := buildStaticPrefix(r.cfg.System, r.cfg.StaticPrefix)
+		staticPrefix := r.cfg.StaticPrefix
 		var (
 			result       RunResult
 			softNotified bool
@@ -439,6 +439,7 @@ func (r *Runner) Stream(ctx context.Context, in RunInput) iter.Seq2[Event, error
 					Text:       tr.Result.Text,
 					IsError:    tr.Result.IsError,
 				})
+				toolResultParts = append(toolResultParts, tr.Result.Parts...)
 			}
 
 			if _, aerr := r.cfg.Tree.AppendGroup(ctx, branch, session.TurnGroup{
@@ -631,19 +632,6 @@ func (r *Runner) collectModelStream(
 		Usage:      usage,
 		StopReason: stopReason,
 	}, nil
-}
-
-func buildStaticPrefix(sys []model.SystemPart, extra []model.Message) []model.Message {
-	var out []model.Message
-	if len(sys) > 0 {
-		parts := make([]model.Part, len(sys))
-		for i, sp := range sys {
-			parts[i] = model.Part{Kind: model.PartText, Text: sp.Text}
-		}
-		out = append(out, model.Message{Role: model.RoleSystem, Parts: parts})
-	}
-	out = append(out, extra...)
-	return out
 }
 
 func extractAssistantText(m model.Message) string {
