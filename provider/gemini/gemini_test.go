@@ -311,3 +311,44 @@ func TestLiveGeminiSmoke(t *testing.T) {
 		t.Fatalf("unexpected live reply: %+v", resp.Message.Parts)
 	}
 }
+
+func TestThoughtSignatureFunctionCallAndNullArgs(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Fatal(err)
+		}
+		contents := body["contents"].([]any)
+		parts := contents[0].(map[string]any)["parts"].([]any)
+		if len(parts) != 1 {
+			t.Fatalf("expected 1 merged functionCall part (no empty thought block), got %d: %+v", len(parts), parts)
+		}
+		fcPart := parts[0].(map[string]any)
+		if fcPart["thoughtSignature"] != "sig-fc-only" || fcPart["functionCall"] == nil {
+			t.Fatalf("expected thoughtSignature attached onto functionCall part, got %+v", fcPart)
+		}
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"noop\",\"args\":null}}]},\"finishReason\":\"STOP\"}]}\n\n")
+	}))
+	defer srv.Close()
+
+	client := New("gem-key", func(c *Config) { c.BaseURL = srv.URL })
+	resp, err := model.Collect(context.Background(), client, &model.Request{
+		Model: "gemini-2.5-pro",
+		Messages: []model.Message{{
+			Role: model.RoleAssistant,
+			Parts: []model.Part{
+				{Kind: model.PartThinking, Thinking: &model.ThinkingPart{Provider: model.ProviderGemini, Signature: "sig-fc-only"}},
+				{Kind: model.PartToolUse, ToolCallID: "c1", ToolName: "noop"},
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("Collect failed: %v", err)
+	}
+	if len(resp.ToolCalls) != 1 || string(resp.ToolCalls[0].Input) != "{}" {
+		t.Fatalf("expected null args normalized to {}, got %+v", resp.ToolCalls)
+	}
+}

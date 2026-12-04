@@ -242,19 +242,30 @@ func (c *Client) buildPayload(req *model.Request) ([]byte, error) {
 		}
 
 		var parts []map[string]any
+		var pendingSig string
+		attachSig := func(part map[string]any) {
+			if pendingSig != "" {
+				part["thoughtSignature"] = pendingSig
+				pendingSig = ""
+			}
+		}
+
 		for _, p := range m.Parts {
 			switch p.Kind {
 			case model.PartText:
 				if p.Text != "" {
-					parts = append(parts, map[string]any{"text": p.Text})
+					tp := map[string]any{"text": p.Text}
+					attachSig(tp)
+					parts = append(parts, tp)
 				}
 
 			case model.PartThinking:
 				if p.Thinking != nil && p.Thinking.Provider == model.ProviderGemini && (p.Thinking.Text != "" || p.Thinking.Signature != "") {
-					tp := map[string]any{"thought": true}
-					if p.Thinking.Text != "" {
-						tp["text"] = p.Thinking.Text
+					if p.Thinking.Text == "" {
+						pendingSig = p.Thinking.Signature
+						continue
 					}
+					tp := map[string]any{"thought": true, "text": p.Thinking.Text}
 					if p.Thinking.Signature != "" {
 						tp["thoughtSignature"] = p.Thinking.Signature
 					}
@@ -279,7 +290,9 @@ func (c *Client) buildPayload(req *model.Request) ([]byte, error) {
 				if p.ToolCallID != "" {
 					fc["id"] = p.ToolCallID
 				}
-				parts = append(parts, map[string]any{"functionCall": fc})
+				part := map[string]any{"functionCall": fc}
+				attachSig(part)
+				parts = append(parts, part)
 
 			case model.PartToolResult:
 				name := p.ToolName
@@ -471,7 +484,7 @@ func (c *Client) consumeSSE(
 						callID = fmt.Sprintf("call_%d", callSeq)
 					}
 					rawArgs := bytes.TrimSpace(p.FunctionCall.Args)
-					if len(rawArgs) == 0 {
+					if len(rawArgs) == 0 || bytes.Equal(rawArgs, []byte("null")) {
 						rawArgs = []byte(`{}`)
 					}
 					sawToolCall = true
