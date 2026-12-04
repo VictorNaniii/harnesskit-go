@@ -1,0 +1,8 @@
+*.exe
+*.test
+*.out
+*.prof
+coverage.*
+bin/
+.DS_Store
+*.swp
