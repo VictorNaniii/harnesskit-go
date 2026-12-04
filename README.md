@@ -4,7 +4,7 @@ A modular, zero-dependency Go 1.26 toolkit ecosystem for building specialized AI
 
 HarnessKit distills verified production patterns from real coding, research, and educational harnesses into composable, independently usable Go packages with deterministic offline verification and zero external dependencies in the core `go.mod`.
 
-> **Repository status:** Iteration 1 (`v0.1.0-alpha` in progress). Core foundation packages [`model`](model), [`tool`](tool), and [`budget`](budget) are implemented at the repository root alongside the validated research prototypes in `prototypes/` (Phases 2-4 pending graduation into `session`, `prompt`, `toolexec`, `harness`, `harnesstest`, and direct HTTP providers).
+> **Repository status:** Iteration 2 (`v0.1.0-alpha` in progress). Core packages [`model`](model), [`tool`](tool), [`budget`](budget), [`session`](session), and [`prompt`](prompt) are implemented at the repository root alongside the remaining Phase 3-4 prototypes in `prototypes/`.
 
 ---
 
@@ -57,14 +57,15 @@ HarnessKit distills verified production patterns from real coding, research, and
                +-------------------+                     +-------------------+
 ```
 
-### Phase 1 Core Packages & Prototype Modules
+### Core Packages & Remaining Prototype Modules
 
 | Package | Status | Focus |
 |---|---|---|
 | [`model`](model) | Phase 1 | Lazy `iter.Seq2` `Provider` interface, wire types, `ThinkingPart`, `Collect`, pooled `SSEReader` |
 | [`tool`](tool) | Phase 1 | `New[In, Out]` + `NewRaw`, reflect-once neutral `*Schema` AST + multi-dialect lowering, `CanonicalJSON`, `CanonicalFileKey`, safe `HealArgs` |
 | [`budget`](budget) | Phase 1 | Concurrent parent/child `Ledger`, cache-tier `PriceSchedule` breakdowns, soft/hard `Envelope` limits |
-| [`prototypes/prompt`](prototypes/prompt) | Prototype | 4-tier SHA-256 `PrefixHashes`, atomic `TurnGroup`, ingest `ArtifactStore` offloading + `Slice`/`Grep`, watermark masking, `CacheOracle` |
+| [`session`](session) | Phase 2 | Append-only JSONL branchable `Tree`, durable steers, persisted `MaskManifest`, `StateKey[T]`, `MemArtifactStore` / `os.OpenRoot` `DiskArtifactStore` |
+| [`prompt`](prompt) | Phase 2 | 4-stage cache-preserving `Compiler`, EWMA `TokenEstimator`, byte-scanning offload (`ExtractGoTestSummary`, `FormatOffloadStub`), watermark masking |
 | [`prototypes/toolexec`](prototypes/toolexec) | Prototype | Hierarchical prefix RAW/WAR/WAW DAG via `sync.WaitGroup.Go`, opt-in freshness-validated `EpochCache`, `LoopDetector` |
 | [`prototypes/apps`](prototypes/apps) | Prototype | Offline tutor (phase transitions, side-chat fork, `NarrationGuard`), 4-worker parallel research, and coding harness |
 
@@ -178,6 +179,7 @@ HarnessKit builds directly on lessons from existing open-source harnesses and re
 ## Roadmap & Git Flow
 
 1. **Git workflow:** `main` tracks tagged releases; `develop` is the active integration branch; feature PRs (`feature/*`) target `develop`.
-2. **Phase 1 (`model`, `tool`, `budget`):** Implemented at root with zero external dependencies.
-3. **Phases 2-4 (`v0.1.0`):** Graduate `prototypes/{prompt,toolexec}` into `session`, `prompt`, `toolexec`, `harness`, and `harnesstest`, add direct HTTP providers (`provider/anthropic`, `provider/openai`) and `examples/`, verify with live smoke tests (`HARNESSKIT_LIVE_TEST=1`), and retire `prototypes/`.
-4. **v0.2.0:** Separate optional extension sub-modules (`mcp`, `contrib/otel`, `provider/bedrock`, `provider/vertex`, `provider/gemini`) and KV-cache locality-aware cascade routing.
+2. **Phase 1 (`model`, `tool`, `budget`):** Merged to `develop` via PR #1 with zero external dependencies.
+3. **Phase 2 (`session`, `prompt`):** Implemented at root with `os.OpenRoot` `DiskArtifactStore`, JSONL crash-safe replay, and byte-scanning offload.
+4. **Phases 3-4 (`v0.1.0`):** Graduate `toolexec`, add `harness` and `harnesstest` plus direct HTTP providers (`provider/anthropic`, `provider/openai`) and `examples/`, verify with live smoke tests (`HARNESSKIT_LIVE_TEST=1`), and retire `prototypes/`.
+5. **v0.2.0:** Separate optional extension sub-modules (`mcp`, `contrib/otel`, `provider/bedrock`, `provider/vertex`, `provider/gemini`) and KV-cache locality-aware cascade routing.
