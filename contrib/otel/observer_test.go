@@ -156,3 +156,31 @@ func TestObserverTracesAndMetrics(t *testing.T) {
 		t.Fatalf("expected Close() to flush 1 open turn span, got %d", len(spanExp.GetSpans()))
 	}
 }
+
+func TestConcurrentSameBranchTurnSpans(t *testing.T) {
+	ctx := context.Background()
+	spanExp := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(spanExp))
+	defer func() { _ = tp.Shutdown(ctx) }()
+
+	obs, err := hkotel.New(hkotel.Config{TracerProvider: tp})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer obs.Close()
+
+	// Two concurrent runs with identical Branch and Turn should not prematurely end each other.
+	obs.OnEvent(ctx, harness.Event{Kind: harness.EventTurnStart, Turn: 1, Branch: "worker"})
+	obs.OnEvent(ctx, harness.Event{Kind: harness.EventTurnStart, Turn: 1, Branch: "worker"})
+	if len(spanExp.GetSpans()) != 0 {
+		t.Fatalf("expected second start not to prematurely end first span, got %d", len(spanExp.GetSpans()))
+	}
+	obs.OnEvent(ctx, harness.Event{Kind: harness.EventTurnEnd, Turn: 1, Branch: "worker"})
+	if len(spanExp.GetSpans()) != 1 {
+		t.Fatalf("expected 1 completed span after first TurnEnd, got %d", len(spanExp.GetSpans()))
+	}
+	obs.OnEvent(ctx, harness.Event{Kind: harness.EventTurnEnd, Turn: 1, Branch: "worker"})
+	if len(spanExp.GetSpans()) != 2 {
+		t.Fatalf("expected 2 completed spans after second TurnEnd, got %d", len(spanExp.GetSpans()))
+	}
+}

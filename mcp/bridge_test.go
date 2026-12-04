@@ -157,3 +157,56 @@ func TestMCPBridgeInMemoryAndHarnessMultimodal(t *testing.T) {
 		t.Fatalf("expected text and image in second request, sawText=%v sawImg=%v", sawText, sawImg)
 	}
 }
+
+type stubPaginatedSession struct {
+	pages map[string]*sdkmcp.ListToolsResult
+	res   *sdkmcp.CallToolResult
+}
+
+func (s *stubPaginatedSession) ListTools(_ context.Context, p *sdkmcp.ListToolsParams) (*sdkmcp.ListToolsResult, error) {
+	return s.pages[p.Cursor], nil
+}
+
+func (s *stubPaginatedSession) CallTool(_ context.Context, _ *sdkmcp.CallToolParams) (*sdkmcp.CallToolResult, error) {
+	return s.res, nil
+}
+
+func TestMCPPaginationAndEmptyImageAndErrorFallback(t *testing.T) {
+	ctx := context.Background()
+
+	sess := &stubPaginatedSession{
+		pages: map[string]*sdkmcp.ListToolsResult{
+			"": {
+				Tools:      []*sdkmcp.Tool{{Name: "a"}},
+				NextCursor: "p2",
+			},
+			"p2": {
+				Tools: []*sdkmcp.Tool{{Name: "b"}},
+			},
+		},
+		res: &sdkmcp.CallToolResult{
+			IsError: true,
+			Content: []sdkmcp.Content{&sdkmcp.ImageContent{MIMEType: "image/png", Data: nil}},
+		},
+	}
+
+	entries, err := hkmcp.DiscoverEntries(ctx, sess, hkmcp.BridgeOptions{})
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("expected 2 paginated entries, got %d err=%v", len(entries), err)
+	}
+	res, err := entries[0].Execute(ctx, json.RawMessage(`{}`))
+	if err != nil || !res.IsError || len(res.Parts) != 0 || res.Text == "" {
+		t.Fatalf("expected empty image dropped and fallback error text set, got res=%+v err=%v", res, err)
+	}
+
+	// Duplicate cursor guard breaks infinite pagination loops.
+	loopSess := &stubPaginatedSession{
+		pages: map[string]*sdkmcp.ListToolsResult{
+			"":  {Tools: []*sdkmcp.Tool{{Name: "a"}}, NextCursor: "p1"},
+			"p1": {Tools: []*sdkmcp.Tool{{Name: "b"}}, NextCursor: "p1"},
+		},
+	}
+	if _, err := hkmcp.DiscoverEntries(ctx, loopSess, hkmcp.BridgeOptions{}); err == nil {
+		t.Fatal("expected duplicate cursor error")
+	}
+}

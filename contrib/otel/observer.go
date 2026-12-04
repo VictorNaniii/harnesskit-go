@@ -48,8 +48,8 @@ type Observer struct {
 	softLimitsCounter  metric.Int64Counter
 
 	mu        sync.Mutex
-	turnSpans map[turnKey]trace.Span
-	toolSpans map[toolKey]trace.Span
+	turnSpans map[turnKey][]trace.Span
+	toolSpans map[toolKey][]trace.Span
 }
 
 // New constructs an Observer backed by cfg's TracerProvider and MeterProvider.
@@ -105,8 +105,8 @@ func New(cfg Config) (*Observer, error) {
 		costCounter:       costCounter,
 		loopBreaksCounter: loopBreaksCounter,
 		softLimitsCounter: softLimitsCounter,
-		turnSpans:         make(map[turnKey]trace.Span),
-		toolSpans:         make(map[toolKey]trace.Span),
+		turnSpans:         make(map[turnKey][]trace.Span),
+		toolSpans:         make(map[toolKey][]trace.Span),
 	}, nil
 }
 
@@ -127,19 +127,13 @@ func (o *Observer) OnEvent(ctx context.Context, ev harness.Event) {
 			attribute.Int("harness.turn", ev.Turn),
 			attribute.String("harness.branch", ev.Branch),
 		))
-		var prev trace.Span
 		o.mu.Lock()
-		prev = o.turnSpans[tk]
-		o.turnSpans[tk] = span
+		pushSpan(o.turnSpans, tk, span)
 		o.mu.Unlock()
-		if prev != nil {
-			prev.End()
-		}
 
 	case harness.EventTurnEnd:
 		o.mu.Lock()
-		span := o.turnSpans[tk]
-		delete(o.turnSpans, tk)
+		span := popSpan(o.turnSpans, tk)
 		o.mu.Unlock()
 		if span != nil {
 			span.End()
@@ -151,7 +145,7 @@ func (o *Observer) OnEvent(ctx context.Context, ev harness.Event) {
 			return
 		}
 		o.mu.Lock()
-		parent := o.turnSpans[tk]
+		parent := peekSpan(o.turnSpans, tk)
 		o.mu.Unlock()
 
 		spanCtx := ctx
@@ -166,12 +160,8 @@ func (o *Observer) OnEvent(ctx context.Context, ev harness.Event) {
 		))
 		k := toolKey{branch: ev.Branch, turn: ev.Turn, callID: ev.ToolCall.ID}
 		o.mu.Lock()
-		prev := o.toolSpans[k]
-		o.toolSpans[k] = span
+		pushSpan(o.toolSpans, k, span)
 		o.mu.Unlock()
-		if prev != nil {
-			prev.End()
-		}
 
 	case harness.EventToolResult:
 		var (
@@ -198,8 +188,7 @@ func (o *Observer) OnEvent(ctx context.Context, ev harness.Event) {
 		}
 		k := toolKey{branch: ev.Branch, turn: ev.Turn, callID: callID}
 		o.mu.Lock()
-		span := o.toolSpans[k]
-		delete(o.toolSpans, k)
+		span := popSpan(o.toolSpans, k)
 		o.mu.Unlock()
 		if span != nil {
 			span.SetAttributes(
@@ -223,7 +212,7 @@ func (o *Observer) OnEvent(ctx context.Context, ev harness.Event) {
 
 	case harness.EventBudgetSoftLimit:
 		o.mu.Lock()
-		span := o.turnSpans[tk]
+		span := peekSpan(o.turnSpans, tk)
 		o.mu.Unlock()
 		if span != nil {
 			span.AddEvent("harness.budget.soft_limit", trace.WithAttributes(
@@ -235,7 +224,7 @@ func (o *Observer) OnEvent(ctx context.Context, ev harness.Event) {
 
 	case harness.EventLoopNudge:
 		o.mu.Lock()
-		span := o.turnSpans[tk]
+		span := peekSpan(o.turnSpans, tk)
 		o.mu.Unlock()
 		if span != nil {
 			attrs := []attribute.KeyValue{attribute.String("message", ev.Message)}
@@ -247,7 +236,7 @@ func (o *Observer) OnEvent(ctx context.Context, ev harness.Event) {
 
 	case harness.EventLoopBreak:
 		o.mu.Lock()
-		span := o.turnSpans[tk]
+		span := peekSpan(o.turnSpans, tk)
 		o.mu.Unlock()
 		if span != nil {
 			attrs := []attribute.KeyValue{attribute.String("message", ev.Message)}
@@ -298,14 +287,13 @@ func (o *Observer) Close() {
 		return
 	}
 	o.mu.Lock()
-	openTools := make([]trace.Span, 0, len(o.toolSpans))
-	for k, sp := range o.toolSpans {
-		openTools = append(openTools, sp)
+	var openTools, openTurns []trace.Span
+	for k, list := range o.toolSpans {
+		openTools = append(openTools, list...)
 		delete(o.toolSpans, k)
 	}
-	openTurns := make([]trace.Span, 0, len(o.turnSpans))
-	for k, sp := range o.turnSpans {
-		openTurns = append(openTurns, sp)
+	for k, list := range o.turnSpans {
+		openTurns = append(openTurns, list...)
 		delete(o.turnSpans, k)
 	}
 	o.mu.Unlock()
@@ -316,4 +304,30 @@ func (o *Observer) Close() {
 	for _, sp := range openTurns {
 		sp.End()
 	}
+}
+
+func pushSpan[K comparable](m map[K][]trace.Span, k K, sp trace.Span) {
+	m[k] = append(m[k], sp)
+}
+
+func peekSpan[K comparable](m map[K][]trace.Span, k K) trace.Span {
+	list := m[k]
+	if len(list) == 0 {
+		return nil
+	}
+	return list[len(list)-1]
+}
+
+func popSpan[K comparable](m map[K][]trace.Span, k K) trace.Span {
+	list := m[k]
+	if len(list) == 0 {
+		return nil
+	}
+	sp := list[0]
+	if len(list) == 1 {
+		delete(m, k)
+	} else {
+		m[k] = list[1:]
+	}
+	return sp
 }

@@ -154,7 +154,7 @@ func convertCallResult(res *sdkmcp.CallToolResult) tool.Result {
 				texts = append(texts, v.Text)
 			}
 		case *sdkmcp.ImageContent:
-			if v != nil {
+			if v != nil && len(v.Data) > 0 {
 				mime := v.MIMEType
 				if mime == "" {
 					mime = "image/png"
@@ -176,6 +176,9 @@ func convertCallResult(res *sdkmcp.CallToolResult) tool.Result {
 		if raw, err := json.Marshal(res.StructuredContent); err == nil && len(raw) > 0 {
 			texts = append(texts, string(raw))
 		}
+	}
+	if len(texts) == 0 && len(parts) == 0 && res.IsError {
+		texts = append(texts, "mcp tool returned error")
 	}
 
 	return tool.Result{
