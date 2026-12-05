@@ -1,0 +1,41 @@
+name: Feature request
+description: Propose a new capability or an API change.
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - github.com/VictorNaniii/harnesskit-go (root)
+        - github.com/VictorNaniii/harnesskit-go/contrib/otel
+        - github.com/VictorNaniii/harnesskit-go/mcp
+        - New optional sub-module
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and why is it hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: An API sketch is welcome.
+      render: go
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Constraints
+      options:
+        - label: The proposal adds no external dependency to the root module (heavy dependencies belong in an optional sub-module).
+          required: true

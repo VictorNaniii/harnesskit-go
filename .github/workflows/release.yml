@@ -1,0 +1,77 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "contrib/otel/v*"
+      - "mcp/v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  github-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create GitHub Release from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          # Root tags are vX.Y.Z; sub-module tags are <dir>/vX.Y.Z and reuse
+          # the same vX.Y.Z section of the root CHANGELOG.md.
+          version="${TAG##*/}"
+          case "${TAG}" in
+            v*) module="github.com/${GITHUB_REPOSITORY}" ; latest=true ;;
+            *)  module="github.com/${GITHUB_REPOSITORY}/${TAG%/*}" ; latest=false ;;
+          esac
+
+          if ! printf '%s' "${version}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::Tag ${TAG} does not end in a semantic version (vX.Y.Z)."
+            exit 1
+          fi
+
+          notes_file="$(mktemp)"
+          # Print the body of the "## [vX.Y.Z]" section (up to the next
+          # "## [" heading), without leading/trailing blank lines.
+          awk -v ver="${version}" '
+            index($0, "## [" ver "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { lines[++n] = $0; if ($0 ~ /[^[:space:]]/) { if (!first) first = n; last = n } }
+            END { for (i = first; first && i <= last; i++) print lines[i] }
+          ' CHANGELOG.md > "${notes_file}"
+
+          if [ ! -s "${notes_file}" ]; then
+            echo "::error::No '## [${version}]' section found in CHANGELOG.md for tag ${TAG}."
+            exit 1
+          fi
+
+          {
+            printf 'Module: `%s@%s`\n\n' "${module}" "${version}"
+            cat "${notes_file}"
+          } > "${notes_file}.full"
+
+          prerelease=false
+          case "${version}" in
+            *-*) prerelease=true ; latest=false ;;
+          esac
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; updating notes."
+            gh release edit "${TAG}" --notes-file "${notes_file}.full"
+          else
+            gh release create "${TAG}" \
+              --verify-tag \
+              --title "${TAG}" \
+              --notes-file "${notes_file}.full" \
+              --latest="${latest}" \
+              --prerelease="${prerelease}"
+          fi
