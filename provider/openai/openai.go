@@ -28,9 +28,20 @@ const (
 	defaultIdleTimeout   = 60 * time.Second
 	defaultMaxRetries    = 2
 	defaultBaseBackoff   = 250 * time.Millisecond
+
+	// maxRetryAfter bounds how long a server-provided Retry-After may park the
+	// caller; longer delays abort retrying and surface the *model.APIError
+	// (with RetryAfter set) so the caller can reschedule.
+	maxRetryAfter = 60 * time.Second
+	// maxRetryAfterSecs clamps parsed delta-seconds to avoid Duration overflow.
+	maxRetryAfterSecs = 7 * 24 * 60 * 60
 )
 
-var errConsumerStopped = errors.New("openai: stream consumer stopped")
+var (
+	errConsumerStopped = errors.New("openai: stream consumer stopped")
+	// errStreamDone stops SSE scanning once the terminal event was delivered.
+	errStreamDone = errors.New("openai: stream done")
+)
 
 // WireAPI selects the OpenAI HTTP/SSE endpoint family.
 type WireAPI uint8
@@ -225,6 +236,9 @@ func (c *Client) openStreamWithRetry(ctx context.Context, endpoint string, req *
 				return nil, apiErr
 			}
 			lastErr = apiErr
+			if apiErr.RetryAfter > maxRetryAfter {
+				return nil, apiErr
+			}
 		}
 
 		if attempt >= c.maxRetries {
@@ -533,7 +547,6 @@ func (c *Client) consumeResponsesSSE(
 		itemToCallID = make(map[string]string)
 		callNames    = make(map[string]string)
 		sawToolCall  bool
-		doneEmitted  bool
 		usage        model.Usage
 		stopReason   model.StopReason
 	)
@@ -644,10 +657,11 @@ func (c *Client) consumeResponsesSSE(
 				if u.OutputTokensDetails != nil {
 					reasonTok = u.OutputTokensDetails.ReasoningTokens
 				}
+				// output_tokens includes reasoning_tokens; keep them disjoint.
 				usage = model.Usage{
 					InputTokens:     max(0, u.InputTokens-cached),
 					CacheReadTokens: cached,
-					OutputTokens:    u.OutputTokens,
+					OutputTokens:    max(0, u.OutputTokens-reasonTok),
 					ReasoningTokens: reasonTok,
 				}
 			}
@@ -669,13 +683,15 @@ func (c *Client) consumeResponsesSSE(
 			} else {
 				stopReason = model.StopEndTurn
 			}
-			doneEmitted = true
 			u := usage
-			return emit(model.StreamEvent{
+			if err := emit(model.StreamEvent{
 				Kind:       model.EventDone,
 				Usage:      &u,
 				StopReason: stopReason,
-			})
+			}); err != nil {
+				return err
+			}
+			return errStreamDone
 
 		case "response.failed":
 			if frame.Response != nil && frame.Response.Error != nil {
@@ -692,21 +708,22 @@ func (c *Client) consumeResponsesSSE(
 
 		return nil
 	})
+	if errors.Is(err, errStreamDone) {
+		return nil
+	}
 	if err != nil {
 		return mapStreamErr(ctx, body, err)
 	}
+	return errTruncated("openai responses stream ended before response.completed")
+}
 
-	if !doneEmitted && (stopReason != "" || usage.TotalInputTokens() > 0 || usage.OutputTokens > 0) {
-		u := usage
-		if !yield(model.StreamEvent{
-			Kind:       model.EventDone,
-			Usage:      &u,
-			StopReason: stopReason,
-		}, nil) {
-			return nil
-		}
+func errTruncated(msg string) error {
+	return &model.APIError{
+		StatusCode: 502,
+		Code:       "stream_truncated",
+		Message:    msg,
+		Temporary:  true,
 	}
-	return nil
 }
 
 func (c *Client) consumeChatSSE(
@@ -772,11 +789,14 @@ func (c *Client) consumeChatSSE(
 			}
 			doneEmitted = true
 			u := usage
-			return emit(model.StreamEvent{
+			if err := emit(model.StreamEvent{
 				Kind:       model.EventDone,
 				Usage:      &u,
 				StopReason: stopReason,
-			})
+			}); err != nil {
+				return err
+			}
+			return errStreamDone
 		}
 
 		var chunk chatChunk
@@ -795,10 +815,11 @@ func (c *Client) consumeChatSSE(
 			if chunk.Usage.CompletionTokensDetails != nil {
 				reasonTok = chunk.Usage.CompletionTokensDetails.ReasoningTokens
 			}
+			// completion_tokens includes reasoning_tokens; keep them disjoint.
 			usage = model.Usage{
 				InputTokens:     max(0, chunk.Usage.PromptTokens-cached),
 				CacheReadTokens: cached,
-				OutputTokens:    chunk.Usage.CompletionTokens,
+				OutputTokens:    max(0, chunk.Usage.CompletionTokens-reasonTok),
 				ReasoningTokens: reasonTok,
 			}
 		}
@@ -877,10 +898,16 @@ func (c *Client) consumeChatSSE(
 		}
 		return nil
 	})
+	if errors.Is(err, errStreamDone) {
+		return nil
+	}
 	if err != nil {
 		return mapStreamErr(ctx, body, err)
 	}
 
+	if !doneEmitted && stopReason == "" {
+		return errTruncated("openai chat stream ended before finish_reason or [DONE]")
+	}
 	if !doneEmitted {
 		if err := flushTools(); err != nil {
 			if errors.Is(err, errConsumerStopped) {
@@ -888,15 +915,13 @@ func (c *Client) consumeChatSSE(
 			}
 			return err
 		}
-		if stopReason != "" || usage.TotalInputTokens() > 0 || usage.OutputTokens > 0 {
-			u := usage
-			if !yield(model.StreamEvent{
-				Kind:       model.EventDone,
-				Usage:      &u,
-				StopReason: stopReason,
-			}, nil) {
-				return nil
-			}
+		u := usage
+		if !yield(model.StreamEvent{
+			Kind:       model.EventDone,
+			Usage:      &u,
+			StopReason: stopReason,
+		}, nil) {
+			return nil
 		}
 	}
 	return nil
@@ -996,7 +1021,7 @@ func parseRetryAfter(h string) time.Duration {
 		if secs <= 0 {
 			return 0
 		}
-		return time.Duration(secs) * time.Second
+		return time.Duration(min(secs, maxRetryAfterSecs)) * time.Second
 	}
 	if t, err := http.ParseTime(h); err == nil {
 		d := time.Until(t)
@@ -1036,6 +1061,9 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// idleReadCloser closes rc when a single Read blocks for longer than timeout.
+// The watchdog is armed only while a Read is in flight, so time the consumer
+// spends between pulling events never counts as network idleness.
 type idleReadCloser struct {
 	rc       io.ReadCloser
 	timeout  time.Duration
@@ -1052,6 +1080,7 @@ func newIdleReadCloser(rc io.ReadCloser, timeout time.Duration) *idleReadCloser 
 	}
 	if timeout > 0 {
 		irc.timer = time.AfterFunc(timeout, irc.onTimeout)
+		irc.timer.Stop()
 	}
 	return irc
 }
@@ -1069,15 +1098,19 @@ func (irc *idleReadCloser) onTimeout() {
 }
 
 func (irc *idleReadCloser) Read(p []byte) (int, error) {
-	n, err := irc.rc.Read(p)
-	if n > 0 && irc.timeout > 0 {
+	if irc.timer != nil {
 		irc.mu.Lock()
-		if !irc.closed && irc.timer != nil {
+		if !irc.closed {
 			irc.timer.Reset(irc.timeout)
 		}
 		irc.mu.Unlock()
+		defer func() {
+			irc.mu.Lock()
+			irc.timer.Stop()
+			irc.mu.Unlock()
+		}()
 	}
-	return n, err
+	return irc.rc.Read(p)
 }
 
 func (irc *idleReadCloser) Close() error {
