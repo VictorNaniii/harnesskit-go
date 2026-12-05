@@ -202,7 +202,7 @@ func TestMCPPaginationAndEmptyImageAndErrorFallback(t *testing.T) {
 	// Duplicate cursor guard breaks infinite pagination loops.
 	loopSess := &stubPaginatedSession{
 		pages: map[string]*sdkmcp.ListToolsResult{
-			"":  {Tools: []*sdkmcp.Tool{{Name: "a"}}, NextCursor: "p1"},
+			"":   {Tools: []*sdkmcp.Tool{{Name: "a"}}, NextCursor: "p1"},
 			"p1": {Tools: []*sdkmcp.Tool{{Name: "b"}}, NextCursor: "p1"},
 		},
 	}

@@ -40,12 +40,12 @@ type toolKey struct {
 type Observer struct {
 	tracer trace.Tracer
 
-	turnsCounter       metric.Int64Counter
-	toolCallsCounter   metric.Int64Counter
-	tokensCounter      metric.Int64Counter
-	costCounter        metric.Float64Counter
-	loopBreaksCounter  metric.Int64Counter
-	softLimitsCounter  metric.Int64Counter
+	turnsCounter      metric.Int64Counter
+	toolCallsCounter  metric.Int64Counter
+	tokensCounter     metric.Int64Counter
+	costCounter       metric.Float64Counter
+	loopBreaksCounter metric.Int64Counter
+	softLimitsCounter metric.Int64Counter
 
 	mu        sync.Mutex
 	turnSpans map[turnKey][]trace.Span
