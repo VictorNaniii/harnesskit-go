@@ -8,13 +8,13 @@ import (
 )
 
 var (
-	patDashFail   = []byte("--- FAIL:")
-	patFail       = []byte("FAIL")
-	patPanic      = []byte("panic:")
-	patGoFile     = []byte(".go:")
-	patExpected   = []byte("expected")
-	patErrorWord  = []byte("error")
-	patUndefined  = []byte("undefined")
+	patDashFail  = []byte("--- FAIL:")
+	patFail      = []byte("FAIL")
+	patPanic     = []byte("panic:")
+	patGoFile    = []byte(".go:")
+	patExpected  = []byte("expected")
+	patErrorWord = []byte("error")
+	patUndefined = []byte("undefined")
 )
 
 // ExtractGoTestSummary scans raw in a single byte-oriented pass and converts
