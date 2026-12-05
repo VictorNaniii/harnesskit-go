@@ -473,8 +473,7 @@ func computeTierPrefixHashes(msgs []model.Message, bounds [4]int) [4][32]byte {
 		end := bounds[tier]
 		for i := prev; i < end; i++ {
 			buf.Reset()
-			raw, _ := json.Marshal(msgs[i])
-			buf.Write(raw)
+			buf.Write(hashableMessageJSON(msgs[i]))
 			buf.WriteByte('\n')
 			h.Write(buf.Bytes())
 		}
@@ -482,6 +481,28 @@ func computeTierPrefixHashes(msgs []model.Message, bounds [4]int) [4][32]byte {
 		prev = end
 	}
 	return hashes
+}
+
+// hashableMessageJSON returns a deterministic JSON encoding of m for prefix
+// hashing. json.Marshal rejects invalid json.RawMessage values, which occur
+// when a model emits truncated or malformed tool arguments; in that case each
+// invalid ToolInput is re-encoded as a JSON string so the message still
+// contributes its full content to the hash instead of silently hashing as empty.
+func hashableMessageJSON(m model.Message) []byte {
+	if raw, err := json.Marshal(m); err == nil {
+		return raw
+	}
+	c := model.Message{Role: m.Role, Parts: make([]model.Part, len(m.Parts))}
+	copy(c.Parts, m.Parts)
+	for i := range c.Parts {
+		in := c.Parts[i].ToolInput
+		if len(in) > 0 && !json.Valid(in) {
+			quoted, _ := json.Marshal(string(in))
+			c.Parts[i].ToolInput = quoted
+		}
+	}
+	raw, _ := json.Marshal(c) // all RawMessage fields are now valid JSON
+	return raw
 }
 
 func placeBreakpoints(bounds [4]int, manifest session.MaskManifest, groups []session.TurnGroup) []int {

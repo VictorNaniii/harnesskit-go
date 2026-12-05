@@ -6,3 +6,4 @@ coverage.*
 bin/
 .DS_Store
 *.swp
+.claude/

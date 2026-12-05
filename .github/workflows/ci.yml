@@ -4,19 +4,189 @@ on:
   push:
     branches: [main, develop]
   pull_request:
+  schedule:
+    # Weekly run so newly published vulnerabilities (govulncheck) surface
+    # even when the code does not change.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Cancel superseded PR runs; never cancel runs on main/develop so every
+  # pushed commit keeps a complete status.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GO_VERSION: "1.26.x"
+  STATICCHECK_VERSION: "v0.8.2"
+  GOVULNCHECK_VERSION: "v1.10.0"
 
 jobs:
+  # Required status check. Keep the job name `verify` stable.
   verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26.x"
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
           cache: true
+          cache-dependency-path: |
+            contrib/otel/go.sum
+            mcp/go.sum
       - name: Verify zero external dependencies
         run: test "$(go list -m all | wc -l | tr -d ' ')" -eq 1
+      - name: Build
+        run: go build ./...
       - name: Vet
         run: go vet ./...
       - name: Test with race detector
         run: go test -race -count=1 ./...
+      - name: Run offline examples
+        run: |
+          set -euo pipefail
+          for ex in tutor research coding; do
+            echo "::group::examples/${ex}"
+            go run "./examples/${ex}"
+            echo "::endgroup::"
+          done
+      - name: Verify contrib/otel sub-module
+        run: cd contrib/otel && go build ./... && go vet ./... && go test -race -count=1 ./...
+      - name: Verify mcp sub-module
+        run: cd mcp && go build ./... && go vet ./... && go test -race -count=1 ./...
+
+  test-matrix:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache: true
+          cache-dependency-path: |
+            contrib/otel/go.sum
+            mcp/go.sum
+      - name: Build
+        run: go build ./...
+      - name: Test with race detector
+        run: go test -race -count=1 ./...
+
+  fuzz-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache: true
+          cache-dependency-path: |
+            contrib/otel/go.sum
+            mcp/go.sum
+      - name: Fuzz smoke (10s per target)
+        run: |
+          set -euo pipefail
+          run_fuzz() {
+            echo "::group::$1 ($2)"
+            go test -run='^$' -fuzz="^$1\$" -fuzztime=10s "$2"
+            echo "::endgroup::"
+          }
+          run_fuzz FuzzSSEReader ./model
+          run_fuzz FuzzArgHealer ./tool
+          run_fuzz FuzzSchemaCompiler ./tool
+          run_fuzz FuzzCanonicalJSON ./tool
+      - name: Upload failing fuzz inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-failures
+          path: "**/testdata/fuzz/**"
+          if-no-files-found: ignore
+
+  staticcheck:
+    name: staticcheck (${{ matrix.module }})
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [".", "contrib/otel", "mcp"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache: true
+          cache-dependency-path: |
+            contrib/otel/go.sum
+            mcp/go.sum
+      - name: staticcheck
+        working-directory: ${{ matrix.module }}
+        run: go run "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}" ./...
+
+  govulncheck:
+    name: govulncheck (${{ matrix.module }})
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [".", "contrib/otel", "mcp"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          # check-latest so standard-library findings reflect the newest
+          # 1.26.x patch release rather than a stale runner image.
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache: true
+          cache-dependency-path: |
+            contrib/otel/go.sum
+            mcp/go.sum
+      - name: govulncheck
+        working-directory: ${{ matrix.module }}
+        run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+
+  ascii:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify tracked .go and .md files are pure ASCII
+        run: |
+          set -euo pipefail
+          bad="$(git ls-files -z -- '*.go' '*.md' \
+            | xargs -0 perl -ne 'print "$ARGV:$.: $_" if /[^\x00-\x7F]/; close ARGV if eof')"
+          if [ -n "${bad}" ]; then
+            echo "::error::Non-ASCII characters found in tracked .go/.md files:"
+            printf '%s\n' "${bad}"
+            exit 1
+          fi
+          echo "All tracked .go and .md files are pure ASCII."
+
+  gofmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+      - name: Verify gofmt
+        run: |
+          unformatted="$(gofmt -l $(git ls-files '*.go'))"
+          if [ -n "${unformatted}" ]; then
+            echo "::error::gofmt needed:"; echo "${unformatted}"; exit 1
+          fi

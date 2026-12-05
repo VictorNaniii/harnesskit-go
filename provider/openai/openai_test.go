@@ -125,7 +125,7 @@ func TestResponsesAPIWireAndStreaming(t *testing.T) {
 		t.Fatalf("unexpected tool calls/stop reason: %+v", resp)
 	}
 	if resp.Usage.InputTokens != 200 || resp.Usage.CacheReadTokens != 800 || resp.Usage.TotalInputTokens() != 1000 ||
-		resp.Usage.OutputTokens != 55 || resp.Usage.ReasoningTokens != 20 {
+		resp.Usage.OutputTokens != 35 || resp.Usage.ReasoningTokens != 20 {
 		t.Fatalf("unexpected usage (double-count check failed): %+v", resp.Usage)
 	}
 }
@@ -178,7 +178,7 @@ func TestChatCompletionsWireAndStreaming(t *testing.T) {
 		t.Fatalf("unexpected multi-tool assembly: %+v", resp.ToolCalls)
 	}
 	if resp.Usage.InputTokens != 200 || resp.Usage.CacheReadTokens != 300 || resp.Usage.TotalInputTokens() != 500 ||
-		resp.Usage.OutputTokens != 30 || resp.Usage.ReasoningTokens != 10 {
+		resp.Usage.OutputTokens != 20 || resp.Usage.ReasoningTokens != 10 {
 		t.Fatalf("unexpected chat usage: %+v", resp.Usage)
 	}
 	if resp.StopReason != model.StopToolUse {

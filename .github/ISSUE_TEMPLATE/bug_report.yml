@@ -1,0 +1,67 @@
+name: Bug report
+description: Report incorrect behavior, a crash, or a regression.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please do NOT file security vulnerabilities here;
+        see SECURITY.md for private reporting.
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - github.com/VictorNaniii/harnesskit-go (root)
+        - github.com/VictorNaniii/harnesskit-go/contrib/otel
+        - github.com/VictorNaniii/harnesskit-go/mcp
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: Package(s)
+      placeholder: e.g. model, tool, provider/openai
+  - type: input
+    id: version
+    attributes:
+      label: Module version
+      placeholder: e.g. v0.2.0 or a commit SHA
+    validations:
+      required: true
+  - type: input
+    id: go-version
+    attributes:
+      label: Go version and OS/arch
+      description: Output of `go version`.
+      placeholder: go version go1.26.x linux/amd64
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: |
+        A small program or test, ideally offline (for example using
+        harnesstest.ScriptedProvider instead of a live provider).
+      render: go
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output
+      description: Errors, panics, `go test -race` output. Redact API keys.
+      render: text
