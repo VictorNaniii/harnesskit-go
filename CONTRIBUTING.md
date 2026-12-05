@@ -1,8 +1,7 @@
 # Contributing to HarnessKit
 
-Thanks for your interest in improving `harnesskit-go`. This guide covers how to
-set up a development environment, the checks every change must pass, and the
-project's branching and commit conventions.
+This guide covers the development setup, the checks every change must pass,
+and the commit conventions.
 
 ## Development setup
 
@@ -38,8 +37,7 @@ opt-in and skipped by default.
 ## Verification gate
 
 Run these from the repository root before opening a pull request. CI runs the
-same commands (see `.github/workflows/ci.yml`); the `verify` job is a required
-check.
+same commands (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
 Root module:
 
@@ -89,7 +87,11 @@ git ls-files -z -- '*.go' '*.md' \
   | xargs -0 perl -ne 'print "$ARGV:$.: $_" if /[^\x00-\x7F]/; close ARGV if eof'
 ```
 
-Formatting: run `gofmt -w` on files you change.
+Formatting (must print nothing):
+
+```sh
+gofmt -l $(git ls-files '*.go')
+```
 
 CI additionally runs the root module tests on Ubuntu, macOS and Windows.
 
@@ -116,19 +118,10 @@ Tests must not require network access or API keys. Use `net/http/httptest`,
 `harnesstest.ScriptedProvider`, and `testing/synctest` for timing-dependent
 code. Tests must pass under `-race` on Linux, macOS and Windows.
 
-## Branches (git-flow)
+## Branches
 
-| Branch           | Purpose                                         | Merges into          |
-| ---------------- | ----------------------------------------------- | -------------------- |
-| `main`           | Released code; every merge is tagged.           | -                    |
-| `develop`        | Integration branch for the next release.        | -                    |
-| `feature/<x>`    | New work, branched from `develop`.              | `develop`            |
-| `release/vX.Y.Z` | Release stabilization, branched from `develop`. | `main` and `develop` |
-| `hotfix/vX.Y.Z`  | Urgent fixes, branched from `main`.             | `main` and `develop` |
-
-Open pull requests for features and fixes against `develop`. Only
-`release/*` and `hotfix/*` branches target `main`. See `RELEASING.md` for the
-release procedure.
+Branch from `develop` and open pull requests against `develop`; only release
+and hotfix branches target `main` (see [RELEASING.md](RELEASING.md)).
 
 ## Commit messages
 
@@ -151,4 +144,4 @@ changes with `!` after the type/scope (`feat(tool)!: ...`) and a
 - Keep pull requests focused; one logical change per PR.
 - Fill in the pull request template checklist.
 - Update `CHANGELOG.md` for user-visible changes.
-- Security issues: do not open a public issue or PR; follow `SECURITY.md`.
+- Security issues: do not open a public issue or PR; follow [SECURITY.md](SECURITY.md).

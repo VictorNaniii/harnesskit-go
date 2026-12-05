@@ -125,7 +125,7 @@ func TestEpochCacheFreshnessAndLoopDetector(t *testing.T) {
 	}
 
 	r1, _ := sched.Execute(ctx, []CallSpec{mkRead("1", "wt-a")})
-	// Reordered JSON keys hit canonicalized cache entry cleanly!
+	// Reordered JSON keys hit the canonicalized cache entry.
 	r2 := mkRead("2", "wt-a")
 	r2.Input = json.RawMessage(`{"flag":true,"path":"main.go"}`)
 	res2, stats := sched.Execute(ctx, []CallSpec{r2})
