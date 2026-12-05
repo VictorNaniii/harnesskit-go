@@ -28,6 +28,13 @@ const (
 	defaultIdleTimeout   = 60 * time.Second
 	defaultMaxRetries    = 2
 	defaultBaseBackoff   = 250 * time.Millisecond
+
+	// maxRetryAfter bounds how long a server-provided Retry-After may park the
+	// caller; longer delays abort retrying and surface the *model.APIError
+	// (with RetryAfter set) so the caller can reschedule.
+	maxRetryAfter = 60 * time.Second
+	// maxRetryAfterSecs clamps parsed delta-seconds to avoid Duration overflow.
+	maxRetryAfterSecs = 7 * 24 * 60 * 60
 )
 
 var errConsumerStopped = errors.New("gemini: stream consumer stopped")
@@ -199,6 +206,9 @@ func (c *Client) openStreamWithRetry(ctx context.Context, endpoint string, req *
 				return nil, apiErr
 			}
 			lastErr = apiErr
+			if apiErr.RetryAfter > maxRetryAfter {
+				return nil, apiErr
+			}
 		}
 
 		if attempt >= c.maxRetries {
@@ -532,6 +542,15 @@ func (c *Client) consumeSSE(
 		return err
 	}
 
+	if rawFinishReason == "" {
+		return &model.APIError{
+			StatusCode: 502,
+			Code:       "stream_truncated",
+			Message:    "gemini stream ended before a finishReason was received",
+			Temporary:  true,
+		}
+	}
+
 	stopReason := mapFinishReason(rawFinishReason, sawToolCall)
 	u := usage
 	if !yield(model.StreamEvent{
@@ -625,7 +644,7 @@ func parseRetryAfter(h string) time.Duration {
 		if secs <= 0 {
 			return 0
 		}
-		return time.Duration(secs) * time.Second
+		return time.Duration(min(secs, maxRetryAfterSecs)) * time.Second
 	}
 	if t, err := http.ParseTime(h); err == nil {
 		d := time.Until(t)
@@ -665,6 +684,9 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// idleReadCloser closes rc when a single Read blocks for longer than timeout.
+// The watchdog is armed only while a Read is in flight, so time the consumer
+// spends between pulling events never counts as network idleness.
 type idleReadCloser struct {
 	rc       io.ReadCloser
 	timeout  time.Duration
@@ -681,6 +703,7 @@ func newIdleReadCloser(rc io.ReadCloser, timeout time.Duration) *idleReadCloser 
 	}
 	if timeout > 0 {
 		irc.timer = time.AfterFunc(timeout, irc.onTimeout)
+		irc.timer.Stop()
 	}
 	return irc
 }
@@ -698,15 +721,19 @@ func (irc *idleReadCloser) onTimeout() {
 }
 
 func (irc *idleReadCloser) Read(p []byte) (int, error) {
-	n, err := irc.rc.Read(p)
-	if n > 0 && irc.timeout > 0 {
+	if irc.timer != nil {
 		irc.mu.Lock()
-		if !irc.closed && irc.timer != nil {
+		if !irc.closed {
 			irc.timer.Reset(irc.timeout)
 		}
 		irc.mu.Unlock()
+		defer func() {
+			irc.mu.Lock()
+			irc.timer.Stop()
+			irc.mu.Unlock()
+		}()
 	}
-	return n, err
+	return irc.rc.Read(p)
 }
 
 func (irc *idleReadCloser) Close() error {
