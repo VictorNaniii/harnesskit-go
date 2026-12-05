@@ -118,7 +118,7 @@ func (o *CacheOracle) Record(req *prompt.CompiledRequest, outputTokens int, expe
 	}
 	spans := make([]msgSpan, len(req.Messages))
 	for i, m := range req.Messages {
-		b, _ := json.Marshal(m)
+		b := hashableMessageJSON(m)
 		spans[i] = msgSpan{
 			hash:   sha256.Sum256(b),
 			tokens: o.est.EstimateMessages([]model.Message{m}),
@@ -138,7 +138,7 @@ func (o *CacheOracle) RecordRequest(req *model.Request, outputTokens int, expect
 	var breakpoints []int
 
 	for _, t := range req.Tools {
-		b, _ := json.Marshal(t)
+		b := hashableToolJSON(t)
 		spans = append(spans, msgSpan{
 			hash:   hashLabeledSpan("tool", b),
 			tokens: o.est.EstimateText(string(b)),
@@ -157,7 +157,7 @@ func (o *CacheOracle) RecordRequest(req *model.Request, outputTokens int, expect
 
 	msgOffset := len(spans)
 	for _, m := range req.Messages {
-		b, _ := json.Marshal(m)
+		b := hashableMessageJSON(m)
 		spans = append(spans, msgSpan{
 			hash:   hashLabeledSpan("msg", b),
 			tokens: o.est.EstimateMessages([]model.Message{m}),
@@ -169,6 +169,41 @@ func (o *CacheOracle) RecordRequest(req *model.Request, outputTokens int, expect
 		}
 	}
 	return o.recordSpans(spans, breakpoints, outputTokens, expectedCompaction)
+}
+
+// hashableRaw returns raw unchanged when it is valid JSON, otherwise its
+// contents re-encoded as a JSON string, so json.Marshal never fails on it.
+func hashableRaw(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 || json.Valid(raw) {
+		return raw
+	}
+	quoted, _ := json.Marshal(string(raw))
+	return quoted
+}
+
+// hashableMessageJSON encodes m deterministically for prefix hashing. Invalid
+// tool input (for example a truncated streamed tool call) would make
+// json.Marshal fail and the message hash as empty, so distinct prefixes would
+// collide and the oracle would report false cache hits.
+func hashableMessageJSON(m model.Message) []byte {
+	if b, err := json.Marshal(m); err == nil {
+		return b
+	}
+	c := model.Message{Role: m.Role, Parts: make([]model.Part, len(m.Parts))}
+	copy(c.Parts, m.Parts)
+	for i := range c.Parts {
+		c.Parts[i].ToolInput = hashableRaw(c.Parts[i].ToolInput)
+	}
+	b, _ := json.Marshal(c)
+	return b
+}
+
+// hashableToolJSON encodes t deterministically for prefix hashing, tolerating
+// invalid Parameters JSON in the same way as hashableMessageJSON.
+func hashableToolJSON(t model.ToolSpec) []byte {
+	t.Parameters = hashableRaw(t.Parameters)
+	b, _ := json.Marshal(t)
+	return b
 }
 
 func hashLabeledSpan(tag string, payload []byte) [32]byte {

@@ -389,13 +389,9 @@ func (r *Router) streamStrong(
 	markSticky bool,
 	yield func(model.StreamEvent, error) bool,
 ) {
-	var (
-		strongUsage  model.Usage
-		streamFailed bool
-	)
+	var strongUsage model.Usage
 	for ev, err := range r.cfg.Strong.Stream(ctx, req) {
 		if err != nil {
-			streamFailed = true
 			r.addStrongUsage(strongUsage, 0, false)
 			yield(model.StreamEvent{}, err)
 			return
@@ -408,10 +404,8 @@ func (r *Router) streamStrong(
 			return
 		}
 	}
-	if !streamFailed {
-		warm := max(reqTokens, strongUsage.TotalInputTokens())
-		r.addStrongUsage(strongUsage, warm, markSticky)
-	}
+	warm := max(reqTokens, strongUsage.TotalInputTokens())
+	r.addStrongUsage(strongUsage, warm, markSticky)
 }
 
 func (r *Router) addWeakUsage(u model.Usage) {
