@@ -6,6 +6,9 @@ All notable changes to `github.com/VictorNaniii/harnesskit-go` are documented in
 
 Expands HarnessKit with built-in artifact recovery tools, KV-cache locality-aware cascade routing, a zero-dependency Google Gemini provider, and independent optional sub-modules for OpenTelemetry and MCP while preserving zero external dependencies in the root `go.mod`.
 
+### Licensing
+- Licensed under Apache-2.0 (`LICENSE`).
+
 ### Built-in Artifact Tools & Cascade Routing
 - `tool`: built-in `artifact_slice` and `artifact_grep` recovery tools over the structural `ArtifactReader` interface (satisfied by `session.ArtifactStore`), `RegisterArtifactTools`, UTF-8-safe bounded byte slicing, `EffectRead` keys (`artifact:<id>`), and `ReplaySafe`.
 - `cascade`: KV-cache locality-aware `Router` middleware (`model.Provider`), break-even helpers (`PrefixInputCrossoverRatio`, `MidThreadSwitchCost`, `ShouldStayWarm`, `SimulateIsolatedCascade`), verifier-gated escalation, monotonic stickiness, and split tier usage `Stats`.

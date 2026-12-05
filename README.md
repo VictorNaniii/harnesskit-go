@@ -204,3 +204,9 @@ HarnessKit builds on verified open-source harness patterns and context-engineeri
 4. **Phase 3 (`toolexec`, `harness`, `harnesstest`):** Merged to `develop` via PR #3.
 5. **Phase 4 (`v0.1.0`):** Zero-dep HTTP providers (`provider/anthropic`, `provider/openai`), `examples/`, and `prototypes/` retirement merged via PR #4 and released via PR #5 (`v0.1.0`).
 6. **Phase 5 (`v0.2.0`):** Built-in `artifact_slice`/`artifact_grep` tools and `cascade/` locality-aware routing (PR #6), zero-dep `provider/gemini` + Gemini pricing (PR #7), independent optional sub-modules `contrib/otel` and `mcp` (PR #8), and `v0.2.0` release via `release/v0.2.0`.
+
+---
+
+## License
+
+HarnessKit is licensed under the [Apache License, Version 2.0](LICENSE). The optional `contrib/otel` and `mcp` sub-modules are covered by the same license.
