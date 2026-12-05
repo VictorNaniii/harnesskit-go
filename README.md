@@ -1,10 +1,28 @@
 # HarnessKit (`harnesskit-go`)
 
+[![ci](https://github.com/VictorNaniii/harnesskit-go/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/VictorNaniii/harnesskit-go/actions/workflows/ci.yml) [![Go Reference](https://pkg.go.dev/badge/github.com/VictorNaniii/harnesskit-go.svg)](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 A modular, zero-dependency Go 1.26 toolkit ecosystem for building specialized AI agent harnesses.
 
 HarnessKit provides composable, independently usable Go packages for LLM streaming, typed schemas, crash-safe session trees, cache-preserving prompt compilation, hazard-aware tool scheduling, bounded agent loops, offline cache simulation, and direct HTTP/SSE providers with zero external dependencies in the core `go.mod`.
 
 > **Repository status:** Released [`v0.2.0`](CHANGELOG.md). All 12 zero-dependency root packages ([`model`](model), [`tool`](tool), [`budget`](budget), [`session`](session), [`prompt`](prompt), [`toolexec`](toolexec), [`harness`](harness), [`harnesstest`](harnesstest), [`cascade`](cascade), [`provider/anthropic`](provider/anthropic), [`provider/openai`](provider/openai), [`provider/gemini`](provider/gemini)) and 3 runnable [`examples`](examples) keep zero external dependencies in root `go.mod`, while optional heavy-dependency bridges live in independent sub-modules ([`contrib/otel`](contrib/otel), [`mcp`](mcp)).
+
+---
+
+## Installation
+
+Requires Go 1.26+.
+
+```sh
+go get github.com/VictorNaniii/harnesskit-go@v0.2.0
+
+# Optional sub-modules (pull in third-party dependencies):
+go get github.com/VictorNaniii/harnesskit-go/contrib/otel@v0.2.0
+go get github.com/VictorNaniii/harnesskit-go/mcp@v0.2.0
+```
+
+The API is pre-1.0: minor releases may contain breaking changes, which are always listed in [CHANGELOG.md](CHANGELOG.md). See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ---
 
