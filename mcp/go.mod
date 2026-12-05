@@ -3,7 +3,7 @@ module github.com/VictorNaniii/harnesskit-go/mcp
 go 1.26.0
 
 require (
-	github.com/VictorNaniii/harnesskit-go v0.1.0
+	github.com/VictorNaniii/harnesskit-go v0.2.0
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 )
 

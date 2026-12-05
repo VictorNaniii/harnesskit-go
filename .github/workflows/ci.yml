@@ -175,3 +175,18 @@ jobs:
             exit 1
           fi
           echo "All tracked .go and .md files are pure ASCII."
+
+  gofmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+      - name: Verify gofmt
+        run: |
+          unformatted="$(gofmt -l $(git ls-files '*.go'))"
+          if [ -n "${unformatted}" ]; then
+            echo "::error::gofmt needed:"; echo "${unformatted}"; exit 1
+          fi
