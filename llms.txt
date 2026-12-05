@@ -1,0 +1,41 @@
+# HarnessKit
+
+> HarnessKit (github.com/VictorNaniii/harnesskit-go) is a Go library for building LLM agent harnesses: a single-method streaming Provider interface with Anthropic, OpenAI and Gemini clients, typed tools with per-provider JSON Schema dialects, a hazard-aware parallel tool scheduler, an append-only branchable session tree, a prompt compiler that keeps provider cache prefixes stable, cost budgets, and a hookable agent loop. Packages can be used independently.
+
+- Requires Go 1.26 or newer; streams are `iter.Seq2[model.StreamEvent, error]`.
+- Root module `github.com/VictorNaniii/harnesskit-go` has zero external dependencies.
+- Optional sub-modules: `github.com/VictorNaniii/harnesskit-go/contrib/otel` (OpenTelemetry observer) and `github.com/VictorNaniii/harnesskit-go/mcp` (MCP tool bridge).
+- Current version v0.2.0, pre-1.0: minor releases may break the API.
+- Install: `go get github.com/VictorNaniii/harnesskit-go@v0.2.0`
+- All tests and examples run offline; `harnesstest.ScriptedProvider` replaces a real model in tests.
+
+## Docs
+
+- [AI guide](https://github.com/VictorNaniii/harnesskit-go/blob/main/docs/ai-guide.md): mental model, core type signatures, verified recipes, pitfalls and FAQ for agents writing code with HarnessKit
+- [README](https://github.com/VictorNaniii/harnesskit-go/blob/main/README.md): overview, installation, quick example, package table
+- [AGENTS.md](https://github.com/VictorNaniii/harnesskit-go/blob/main/AGENTS.md): rules and commands for agents contributing to this repository
+- [CONTRIBUTING](https://github.com/VictorNaniii/harnesskit-go/blob/main/CONTRIBUTING.md): development setup, verification gate, commit conventions
+- [CHANGELOG](https://github.com/VictorNaniii/harnesskit-go/blob/main/CHANGELOG.md): release notes and breaking changes
+- [Module reference](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go): pkg.go.dev index of all root packages
+- [model](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go/model): Provider interface, Request/Response/Message/Part, StreamEvent, Usage, Collect, SSEReader
+- [tool](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go/tool): New[In, Out], NewRaw, EffectSpec, Registry, Manifest, Dialect, HealArgs
+- [toolexec](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go/toolexec): Scheduler, EpochCache, LoopDetector
+- [budget](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go/budget): Ledger, Envelope, PriceSchedule presets
+- [session](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go/session): Tree, JSONLStore, artifact stores, StateKey
+- [prompt](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go/prompt): cache-preserving Compiler, TokenEstimator
+- [harness](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go/harness): Runner, Config, RunInput, Hooks, Observer, WorkerPool
+- [harnesstest](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go/harnesstest): ScriptedProvider, FuncProvider, AssertPrefixStable, CacheOracle
+- [cascade](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go/cascade): weak/strong Router with cache-locality protection
+- [provider/anthropic](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go/provider/anthropic): Anthropic Messages API client
+- [provider/openai](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go/provider/openai): OpenAI Responses and Chat Completions client
+- [provider/gemini](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go/provider/gemini): Gemini streamGenerateContent client
+- [contrib/otel](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go/contrib/otel): OpenTelemetry harness.Observer (sub-module)
+- [mcp](https://pkg.go.dev/github.com/VictorNaniii/harnesskit-go/mcp): MCP server tools bridged into tool.Registry (sub-module)
+
+## Optional
+
+- [Examples](https://github.com/VictorNaniii/harnesskit-go/tree/main/examples): offline programs `tutor`, `research` and `coding`
+- [RELEASING](https://github.com/VictorNaniii/harnesskit-go/blob/main/RELEASING.md): release and sub-module tagging process
+- [SECURITY](https://github.com/VictorNaniii/harnesskit-go/blob/main/SECURITY.md): vulnerability reporting policy
+- [CI workflow](https://github.com/VictorNaniii/harnesskit-go/blob/main/.github/workflows/ci.yml): exact checks run on every change
+- [LICENSE](https://github.com/VictorNaniii/harnesskit-go/blob/main/LICENSE): Apache-2.0

@@ -64,7 +64,8 @@ func TestIdleTimeoutExcludesConsumerTime(t *testing.T) {
 	}
 }
 
-// A stream that ends cleanly before any candidate finishReason is truncated and must surface an error instead of a partial success.
+// A stream that ends cleanly before any candidate finishReason is truncated and
+// must surface an error instead of a partial success.
 func TestTruncatedStreamIsError(t *testing.T) {
 	for name, body := range map[string]string{
 		"empty":      "",

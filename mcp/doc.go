@@ -27,9 +27,10 @@
 //
 // Tools discovered over Session.ListTools are wrapped with tool.NewRaw and keep
 // HarnessKit's fail-closed defaults: tool.EffectBarrier (the scheduler runs
-// each call as a full barrier, never in parallel with other calls) and tool.ReplayNever. Use BridgeOptions.ToolOptions to declare
-// effects or replay policy for tools you trust, and BridgeOptions.Tier to place
-// them in a deferred tier.
+// each call as a full barrier, never in parallel with other calls) and
+// tool.ReplayNever. Use BridgeOptions.ToolOptions to declare effects or replay
+// policy for tools you trust, and BridgeOptions.Tier to place them in a
+// deferred tier.
 //
 // Text content in a tool result maps to tool.Result.Text, image content to
 // model.PartImage parts, and IsError to tool.Result.IsError.

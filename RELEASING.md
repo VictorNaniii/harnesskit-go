@@ -13,7 +13,7 @@ sub-module's directory. All three modules are released with the same
 `vX.Y.Z`, and all three releases use the `## [vX.Y.Z]` section of
 `CHANGELOG.md`.
 
-Pushing any of these tags triggers `.github/workflows/release.yml`, which
+Pushing any of these tags triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which
 creates a GitHub Release whose notes are the matching `CHANGELOG.md` section.
 The workflow fails if that section is missing.
 
@@ -52,8 +52,8 @@ git switch -c release/vX.Y.Z
 ```
 
 - Add a `## [vX.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md`.
-- Run the full verification gate from `CONTRIBUTING.md` for all three
-  modules.
+- Run the full verification gate from [CONTRIBUTING.md](CONTRIBUTING.md)
+  for all three modules.
 - Commit (`chore(release): prepare vX.Y.Z changelog and release notes`),
   push, and open a pull request from `release/vX.Y.Z` to `main`. Wait for
   CI to pass, then merge.
@@ -139,7 +139,7 @@ Confirm that the release workflow created three releases (`vX.Y.Z`,
 release is marked "Latest". If a release is missing, re-run the workflow
 from the Actions tab; it updates an existing release rather than failing.
 
-### 7. Close out git-flow
+### 7. Merge back into develop
 
 ```sh
 git switch develop && git pull

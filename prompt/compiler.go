@@ -188,10 +188,12 @@ func (c *Compiler) CompileBranch(
 }
 
 // Compile executes the 4-stage deterministic projection:
-// 1. Atomic TurnGroup validation + foreign ThinkingPart stripping
-// 2. Ingest-time artifact offloading (when policy enables it)
-// 3. Re-apply persisted MaskManifest + watermark/sliding compaction
-// 4. Tier layout, SHA-256 PrefixHashes, and breakpoint placement.
+//
+//  1. Atomic TurnGroup validation and foreign ThinkingPart stripping.
+//  2. Ingest-time artifact offloading (when the policy enables it).
+//  3. Re-application of the persisted MaskManifest and watermark/sliding
+//     compaction.
+//  4. Tier layout, SHA-256 PrefixHashes, and breakpoint placement.
 func (c *Compiler) Compile(ctx context.Context, in CompileInput) (*CompiledRequest, error) {
 	groups := make([]session.TurnGroup, len(in.TurnGroups))
 	for i, g := range in.TurnGroups {
