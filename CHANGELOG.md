@@ -6,6 +6,16 @@ All notable changes to `github.com/VictorNaniii/harnesskit-go` are documented in
 
 Expands HarnessKit with built-in artifact recovery tools, KV-cache locality-aware cascade routing, a zero-dependency Google Gemini provider, and independent optional sub-modules for OpenTelemetry and MCP while preserving zero external dependencies in the root `go.mod`.
 
+### Production Hardening
+- `provider/*`: idle-read watchdog now measures only time blocked on the network, so slow consumers no longer trip `stream_idle_timeout`.
+- `provider/anthropic`, `provider/openai`: stop reading after the terminal event (`message_stop`, `[DONE]`, `response.completed`/`response.incomplete`) instead of waiting for the server to close.
+- `provider/*`: a stream that ends before its terminal event now returns a retryable `*model.APIError` (`502`, `stream_truncated`) instead of a silent partial result.
+- `provider/*`: `Retry-After` above 60s is no longer slept on; the 429/5xx error is returned with `RetryAfter` set so callers can reschedule.
+- `provider/openai` (**behavior change**): `Usage.OutputTokens` now excludes reasoning tokens, matching the disjoint `Usage` contract; previously reasoning was billed and budgeted twice.
+- `prompt`, `harnesstest`: prefix hashes and the cache oracle no longer collide when tool-call arguments are malformed JSON.
+- `mcp`: bump `golang.org/x/sys` to v0.44.0; list `modelcontextprotocol/go-sdk` as a direct requirement.
+- `contrib/otel`, `mcp`: expanded package docs and runnable examples.
+
 ### Licensing
 - Licensed under Apache-2.0 (`LICENSE`).
 
